@@ -1,11 +1,21 @@
 namespace EasyContainerManager.Views
 
 open System
+open System.Diagnostics
+open System.IO
+open System.Threading.Tasks
 open Avalonia
 open Avalonia.Controls
 open Avalonia.Controls.Notifications
+open Avalonia.Input.Platform
+open Avalonia.Interactivity
 open Avalonia.Markup.Xaml
+open Avalonia.Media.Imaging
 open Avalonia.Platform.Storage
+open Avalonia.Threading
+open EasyContainerManager
+open EasyContainerManager.Models
+open EasyContainerManager.Services
 open EasyContainerManager.ViewModels
 
 /// <summary>メイン画面のウィンドウとボタン操作・ファイルピッカー・通知表示を仲介するクラス。</summary>
@@ -13,6 +23,7 @@ type MainWindow () as this =
     inherit Window ()
 
     let mutable notificationSubscription: IDisposable option = None
+    let mutable autoExportTriggered = false
 
     do
         this.InitializeComponent()
@@ -24,9 +35,44 @@ type MainWindow () as this =
                 | :? MainViewModel as viewModel -> action viewModel
                 | _ -> ())
 
+        let onMenu name action =
+            let item = this.FindControl<MenuItem>(name)
+            if not (isNull item) then
+                item.Click.Add(fun _ ->
+                    match this.DataContext with
+                    | :? MainViewModel as viewModel -> action viewModel
+                    | _ -> ())
+
         // トップバー操作
         onClick "RefreshButton" (fun viewModel -> viewModel.RefreshAsync() |> Async.StartImmediate)
         onClick "DismissAlertBannerButton" (fun viewModel -> viewModel.DismissAlertBanner())
+        onClick "SpeakAlertBannerButton" (fun viewModel -> viewModel.ToggleSpeakAlertBanner())
+        onClick "RefreshAssistantButton" (fun viewModel -> viewModel.RefreshAssistantAsync() |> Async.StartImmediate)
+        onClick "SpeakAssistantButton" (fun viewModel -> viewModel.ToggleSpeakAssistant())
+        onMenu "DevLoadDemoItem" (fun viewModel -> viewModel.LoadDemoDataForScreenshots())
+        onMenu "DevRestoreRealItem" (fun viewModel -> viewModel.RestoreFromDemoData())
+        onMenu "DevCaptureCurrentItem" (fun viewModel ->
+            task {
+                try
+                    let dir = this.ScreenshotsDir()
+                    let slug = DevToolsConfig.shortLangSlug viewModel.CurrentLanguageCode
+                    let ts = DateTime.Now.ToString("yyyyMMdd_HHmmss")
+                    let path = Path.Combine(dir, $"store_{slug}_{ts}.png")
+                    do! this.CaptureCleanWindowToPngAsync viewModel path
+                    viewModel.ShowDevScreenshotStatus(viewModel.FormatDevShotSaved(path))
+                with ex ->
+                    this.LogDevScreenshotError(ex)
+                    viewModel.ShowDevScreenshotError($"PNG保存エラー: {ex.Message}")
+            } |> ignore)
+        onMenu "DevCaptureAllLanguagesItem" (fun viewModel ->
+            this.CaptureAllLanguagesAsync viewModel false false |> ignore)
+        onMenu "DevOpenFolderItem" (fun viewModel ->
+            try
+                let dir = this.ScreenshotsDir()
+                Process.Start(ProcessStartInfo(FileName = dir, UseShellExecute = true)) |> ignore
+            with ex ->
+                this.LogDevScreenshotError(ex)
+                viewModel.ShowDevScreenshotError($"フォルダを開けませんでした: {ex.Message}"))
         onClick "OpenMobileSessionDialogButton" (fun viewModel -> viewModel.OpenMobileSessionDialog())
         onClick "CloseMobileSessionDialogButton" (fun viewModel -> viewModel.CloseMobileSessionDialog())
         onClick "CloseMobileSessionDialogXButton" (fun viewModel -> viewModel.CloseMobileSessionDialog())
@@ -90,6 +136,10 @@ type MainWindow () as this =
                 let manager = WindowNotificationManager(this, Position = NotificationPosition.TopRight, MaxItems = 3)
                 notificationSubscription <- Some(viewModel.AlertRaised.Subscribe(fun (title, message) ->
                     manager.Show(Notification(title, message, NotificationType.Warning, TimeSpan.FromSeconds(8.0)))))
+                if DevToolsConfig.AutoExportStoreScreenshots && not autoExportTriggered then
+                    autoExportTriggered <- true
+                    Dispatcher.UIThread.Post(fun () ->
+                        this.CaptureAllLanguagesAsync viewModel true true |> ignore)
             | _ -> ())
         this.Closed.Add(fun _ ->
             notificationSubscription |> Option.iter (fun subscription -> subscription.Dispose())
@@ -122,6 +172,146 @@ type MainWindow () as this =
                 }
                 |> Async.StartImmediate
             | _ -> ())
+
+    /// <summary>FAQ 項目横の音声読み上げボタン押下時に OS TTS をトグル再生する。</summary>
+    member this.OnSpeakFaqClick(sender: obj, _: RoutedEventArgs) =
+        match sender, this.DataContext with
+        | :? Button as btn, (:? MainViewModel as viewModel) ->
+            match btn.Tag with
+            | :? FaqDisplayItem as item -> viewModel.ToggleSpeakFaq(item)
+            | _ -> ()
+        | _ -> ()
+
+    /// <summary>アシスタント推奨設定スニペットのコピーボタン押下時にクリップボードへ書き込む。</summary>
+    member this.OnCopyAdviceSnippetClick(sender: obj, _: RoutedEventArgs) =
+        match sender, this.DataContext with
+        | :? Button as btn, (:? MainViewModel as viewModel) ->
+            match btn.Tag with
+            | :? string as snippet when not (String.IsNullOrWhiteSpace(snippet)) ->
+                async {
+                    try
+                        let top = TopLevel.GetTopLevel(this)
+                        if not (isNull top) && not (isNull top.Clipboard) then
+                            do! ClipboardExtensions.SetTextAsync(top.Clipboard, snippet) |> Async.AwaitTask
+                            viewModel.NotifySnippetCopied()
+                    with _ -> ()
+                } |> Async.StartImmediate
+            | _ -> ()
+        | _ -> ()
+
+    member private _.ScreenshotsDir() : string =
+        let dir = DevToolsConfig.resolveScreenshotsDir DevToolsConfig.AutoExportOutputDir
+        Directory.CreateDirectory(dir) |> ignore
+        dir
+
+    member private _.LogDevScreenshotError(ex: exn) =
+        try
+            let baseDir =
+                if OperatingSystem.IsWindows() then
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "EasyContainerManager")
+                else
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "EasyContainerManager")
+            Directory.CreateDirectory(baseDir) |> ignore
+            let logPath = Path.Combine(baseDir, "dev_screenshot_error.log")
+            let ts = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss")
+            File.AppendAllText(logPath, $"[{ts}]\n{ex}\n\n")
+        with _ -> ()
+
+    member private this.CaptureCleanWindowToPngAsync(vm: MainViewModel) (filePath: string) : Task<unit> =
+        task {
+            // メニュー Flyout が閉じてから DEBUG ボタンを非表示にする
+            do! Task.Delay(150)
+
+            do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                vm.SetDevControlsTemporarilyHidden(true)
+                this.UpdateLayout())
+
+            try
+                do! Dispatcher.UIThread.InvokeAsync((fun () -> ()), DispatcherPriority.Render)
+                do! Task.Delay(100)
+
+                do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                    let captureRoot = this.FindControl<Border>("CaptureRoot")
+                    let target : Control =
+                        if not (isNull captureRoot) then captureRoot
+                        else
+                            match this.Content with
+                            | :? Control as c -> c
+                            | _ -> this
+
+                    if target.Bounds.Width <= 0.0 || target.Bounds.Height <= 0.0 then
+                        target.Measure(Size(this.Width, this.Height))
+                        target.Arrange(Rect(0.0, 0.0, this.Width, this.Height))
+
+                    let scale = max 1.0 this.RenderScaling
+                    let wDip = max 1.0 (if target.Bounds.Width > 0.0 then target.Bounds.Width else this.ClientSize.Width)
+                    let hDip = max 1.0 (if target.Bounds.Height > 0.0 then target.Bounds.Height else this.ClientSize.Height)
+                    let pxW = max 1 (int (Math.Round(wDip * scale)))
+                    let pxH = max 1 (int (Math.Round(hDip * scale)))
+                    let dpi = 96.0 * scale
+
+                    let dir = Path.GetDirectoryName(filePath)
+                    if not (String.IsNullOrEmpty(dir)) then
+                        Directory.CreateDirectory(dir) |> ignore
+
+                    use rtb = new RenderTargetBitmap(PixelSize(pxW, pxH), Vector(dpi, dpi))
+                    rtb.Render(target)
+                    use fs = File.Create(filePath)
+                    rtb.Save(fs, PngBitmapEncoderOptions.Default)
+                    fs.Flush()
+
+                    let fi = FileInfo(filePath)
+                    if not fi.Exists || fi.Length = 0L then
+                        failwith $"PNG file was not created or is empty: {filePath}")
+            finally
+                Dispatcher.UIThread.Post(fun () ->
+                    vm.SetDevControlsTemporarilyHidden(false)
+                    this.UpdateLayout())
+        }
+
+    member private this.CaptureAllLanguagesAsync(vm: MainViewModel) (loadDemoForAutoExport: bool) (exitWhenDone: bool) : Task<unit> =
+        task {
+            let origLang = vm.CurrentLanguageCode
+            let wasDemo = vm.IsDemoModeActive
+            try
+                try
+                    let dir = this.ScreenshotsDir()
+                    if loadDemoForAutoExport && not wasDemo then
+                        do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                            vm.LoadDemoDataForScreenshots()
+                            this.UpdateLayout())
+
+                    for (code, _) in Localization.languages do
+                        do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                            vm.SetUiLanguageForCapture(code)
+                            this.UpdateLayout())
+                        do! Task.Delay(140)
+                        let slug = DevToolsConfig.shortLangSlug code
+                        let outPath = Path.Combine(dir, $"store_{slug}.png")
+                        do! this.CaptureCleanWindowToPngAsync vm outPath
+
+                    do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                        vm.SetUiLanguageForCapture(origLang)
+                        if loadDemoForAutoExport && not wasDemo then
+                            vm.RestoreFromDemoData()
+                        vm.ShowDevScreenshotStatus(vm.FormatDevShotAllSaved(Localization.languages.Length, dir)))
+
+                    if exitWhenDone then
+                        do! Task.Delay(120)
+                        Dispatcher.UIThread.Post(fun () -> this.Close())
+                with ex ->
+                    this.LogDevScreenshotError(ex)
+                    if exitWhenDone then
+                        eprintfn "Auto-export failed: %O" ex
+                        Environment.ExitCode <- 1
+                        Dispatcher.UIThread.Post(fun () -> this.Close())
+                    else
+                        do! Dispatcher.UIThread.InvokeAsync(fun () ->
+                            vm.SetUiLanguageForCapture(origLang)
+                            vm.ShowDevScreenshotError($"PNG保存エラー: {ex.Message}"))
+            finally
+                vm.SetDevControlsTemporarilyHidden(false)
+        }
 
     /// <summary>XAML からウィンドウの UI 要素を読み込む。</summary>
     member private this.InitializeComponent() =

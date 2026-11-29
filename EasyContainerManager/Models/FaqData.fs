@@ -34,6 +34,8 @@ type FaqDisplayItem = {
     Answer: string
 } with
     member this.HeaderText = sprintf "%s %s — %s" this.CategoryIcon this.CategoryTitle this.Question
+    member this.SpeechKey = "faq:" + this.Id
+    member this.SpeechPayload = this.Question + "。 " + this.Answer
 
 /// <summary>初心者向け FAQ データ（日本語＋英語、他言語は英語へフォールバック）を提供するモジュール。</summary>
 module FaqData =
@@ -123,7 +125,12 @@ module FaqData =
                         {
                             Id = "where-is-tts"
                             Question = "音声読み上げ（TTS）はどこで使えますか？"
-                            Answer = "ブラウザ標準の音声読み上げ（Web Speech API）を、スマホ連携ページの最新アラートバナーおよびスマホ版 FAQ タブの各回答横（🔊 ボタン）に搭載しています。紹介サイトの FAQ ページでも利用できます。"
+                            Answer = "PC アプリ本体の「アシスタント」タブの要約読み上げ、アラートバナー、初心者 FAQ 各項目（🔊 ボタン）では OS 標準の音声読み上げを利用できます。\nスマホ連携ページのアシスタント／アラートバナー／FAQ タブではブラウザ標準の音声読み上げ（Web Speech API）を利用できます。"
+                        }
+                        {
+                            Id = "what-is-assistant"
+                            Question = "「アシスタント」タブでは何をチェックしていますか？"
+                            Answer = "ディスク（85%注意 / 95%危険）やメモリ（80%注意 / 90%危険）の逼迫、起動中コンテナの平均使用メモリに基づく「あと約N台」の増設余裕目安、容量を消費している場所、コンテナログの肥大化とローテーション設定（max-size / max-file）の有無を読み取り専用で診断します。\n※増設余裕は目安であり保証値ではありません。また、Windows ではホストドライブ参考値と Docker/Podman VM の総メモリを組み合わせて表示します。本アプリが daemon.json などの設定を自動変更することはありません。"
                         }
                     ]
             }
@@ -232,7 +239,12 @@ module FaqData =
                         {
                             Id = "where-is-tts"
                             Question = "Where can I use text-to-speech read-aloud (🔊)?"
-                            Answer = "Browser-based Web Speech API read-aloud (🔊) is available on live alert banners and on every FAQ answer in the Phone QR mobile page (as well as the website FAQ)."
+                            Answer = "In the desktop app, OS-standard text-to-speech is available on the Assistant summary, live alert banner, and each Beginner FAQ item (🔊 button).\nOn the Phone QR mobile page, browser-based Web Speech API read-aloud is available on the Assistant tab, live alert banners, and every FAQ answer."
+                        }
+                        {
+                            Id = "what-is-assistant"
+                            Question = "What does the Assistant tab analyze?"
+                            Answer = "It performs read-only checks for disk pressure (85% warn / 95% danger), memory pressure (80% warn / 90% danger), a rough headroom estimate ('~N more containers' from current running container average memory), top disk space consumers, and container log bloat or missing log rotation (max-size / max-file).\nNote: Headroom is a rough guide, not a guarantee. On Windows, host drive space is shown alongside the engine VM memory limit. Config files such as daemon.json are never edited automatically."
                         }
                     ]
             }

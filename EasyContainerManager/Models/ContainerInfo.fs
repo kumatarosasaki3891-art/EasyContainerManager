@@ -75,7 +75,7 @@ type ContainerMountInfo = {
 
 /// <summary>一覧に表示するコンテナの状態・公開ポート・イメージ・リソースサマリーを保持するモデル。</summary>
 [<AllowNullLiteral>]
-type ContainerInfo(id: string, initialName: string, initialStatus: string, initialImage: string, initialCreated: string, ?initialPorts: ContainerPortBinding list, ?initialMounts: ContainerMountInfo list, ?initialRestartCount: int, ?initialOomKilled: bool, ?initialExitCode: int, ?initialInspectStatus: string) =
+type ContainerInfo(id: string, initialName: string, initialStatus: string, initialImage: string, initialCreated: string, ?initialPorts: ContainerPortBinding list, ?initialMounts: ContainerMountInfo list, ?initialRestartCount: int, ?initialOomKilled: bool, ?initialExitCode: int, ?initialInspectStatus: string, ?initialLogPath: string, ?initialLogDriver: string, ?initialLogMaxSize: string, ?initialLogMaxFile: string) =
     inherit ObservableObject()
 
     let mutable name = initialName
@@ -90,6 +90,10 @@ type ContainerInfo(id: string, initialName: string, initialStatus: string, initi
     let mutable oomKilled: bool = defaultArg initialOomKilled false
     let mutable exitCode: int = defaultArg initialExitCode 0
     let mutable inspectStatus: string = defaultArg initialInspectStatus ""
+    let mutable logPath: string = defaultArg initialLogPath ""
+    let mutable logDriver: string = defaultArg initialLogDriver ""
+    let mutable logMaxSize: string = defaultArg initialLogMaxSize ""
+    let mutable logMaxFile: string = defaultArg initialLogMaxFile ""
     let mutable isOperating = false
 
     static let isDarkTheme () =
@@ -199,6 +203,26 @@ type ContainerInfo(id: string, initialName: string, initialStatus: string, initi
         with get () = inspectStatus
         and set value = this.SetProperty(&inspectStatus, value) |> ignore
 
+    /// <summary>コンテナの標準出力ログファイルパス（inspect の LogPath）。</summary>
+    member this.LogPath
+        with get () = logPath
+        and set value = this.SetProperty(&logPath, value) |> ignore
+
+    /// <summary>ログドライバ種別（json-file, journald 等）。</summary>
+    member this.LogDriver
+        with get () = logDriver
+        and set value = this.SetProperty(&logDriver, value) |> ignore
+
+    /// <summary>ログローテーション max-size 設定値。</summary>
+    member this.LogMaxSize
+        with get () = logMaxSize
+        and set value = this.SetProperty(&logMaxSize, value) |> ignore
+
+    /// <summary>ログローテーション max-file 設定値。</summary>
+    member this.LogMaxFile
+        with get () = logMaxFile
+        and set value = this.SetProperty(&logMaxFile, value) |> ignore
+
     /// <summary>UI表示用の公開ポート文字列（カンマ区切り、未公開時は --）。</summary>
     member _.PublishedPorts =
         if List.isEmpty portBindings then "--"
@@ -280,3 +304,7 @@ type ContainerInfo(id: string, initialName: string, initialStatus: string, initi
         this.OomKilled <- source.OomKilled
         this.ExitCode <- source.ExitCode
         this.InspectStatus <- source.InspectStatus
+        this.LogPath <- source.LogPath
+        this.LogDriver <- source.LogDriver
+        this.LogMaxSize <- source.LogMaxSize
+        this.LogMaxFile <- source.LogMaxFile

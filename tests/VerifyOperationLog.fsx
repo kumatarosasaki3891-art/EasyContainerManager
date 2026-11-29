@@ -9,6 +9,7 @@
 #load "../EasyContainerManager/Models/VolumeInfo.fs"
 #load "../EasyContainerManager/Models/FaqData.fs"
 #load "../EasyContainerManager/Models/ImageInfo.fs"
+#load "../EasyContainerManager/Models/AssistantAdvisor.fs"
 #load "../EasyContainerManager/Models/SshConnection.fs"
 #load "../EasyContainerManager/Models/ComposeProject.fs"
 #load "../EasyContainerManager/Models/ComposeRepository.fs"
@@ -19,6 +20,8 @@
 #load "../EasyContainerManager/AppSettings.fs"
 #load "../EasyContainerManager/ContainerCli.fs"
 #load "../EasyContainerManager/Services/QrCodeGenerator.fs"
+#load "../EasyContainerManager/Services/SpeechService.fs"
+#load "../EasyContainerManager/Services/DevScreenshotSupport.fs"
 #load "../EasyContainerManager/Services/MobileSessionServer.fs"
 #load "../EasyContainerManager/Models/ChoiceOption.fs"
 #load "../EasyContainerManager/ViewModels/ViewModelBase.fs"
@@ -33,7 +36,9 @@ open EasyContainerManager.Models
 open EasyContainerManager.ViewModels
 
 let testDbPath = Path.Combine(Path.GetTempPath(), sprintf "easycontainer_oplog_%s.db" (Guid.NewGuid().ToString("N")))
+let testSettingsPath = Path.Combine(Path.GetTempPath(), sprintf "easycontainer_oplog_%s_settings.json" (Guid.NewGuid().ToString("N")))
 ComposeRepository.CustomDatabasePath <- Some testDbPath
+AppSettings.CustomFilePath <- Some testSettingsPath
 
 let mutable checks = 0
 let check name condition =
@@ -307,5 +312,7 @@ try
     printfn "\nAll %d operation log and error-banner checks passed!" checks
 finally
     ComposeRepository.CustomDatabasePath <- None
+    AppSettings.CustomFilePath <- None
     SqliteConnection.ClearAllPools()
     try if File.Exists(testDbPath) then File.Delete(testDbPath) with _ -> ()
+    try if File.Exists(testSettingsPath) then File.Delete(testSettingsPath) with _ -> ()

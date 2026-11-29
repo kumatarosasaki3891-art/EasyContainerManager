@@ -230,6 +230,40 @@ type MobileAlertDto = {
     Message: string
 }
 
+/// <summary>スマホ閲覧用のアシスタントアドバイス DTO。</summary>
+type MobileAssistantAdviceDto = {
+    Severity: string
+    Title: string
+    Summary: string
+    Detail: string
+    ConfigSnippet: string
+}
+
+/// <summary>スマホ閲覧用の容量消費明細 DTO。</summary>
+type MobileSpaceConsumerDto = {
+    Category: string
+    Name: string
+    SizeText: string
+    ReclaimableText: string
+    DetailText: string
+}
+
+/// <summary>スマホ閲覧用のルールベースアシスタント要約 DTO。</summary>
+type MobileAssistantDto = {
+    OverallSeverity: string
+    OverallTitle: string
+    SourceLabel: string
+    DiskText: string
+    DiskLevel: int
+    MemoryText: string
+    MemoryLevel: int
+    HeadroomText: string
+    HeadroomDisclaimer: string
+    SpeechSummary: string
+    Advices: MobileAssistantAdviceDto list
+    SpaceConsumers: MobileSpaceConsumerDto list
+}
+
 /// <summary>PC 側ダッシュボードからスマホサーバーへ渡す最新読み取り専用スナップショット。</summary>
 type MobileDashboardSnapshot = {
     UpdatedAtUtc: string
@@ -242,6 +276,7 @@ type MobileDashboardSnapshot = {
     UnusedVolumeCount: int
     UnusedVolumeBytes: int64
     Alerts: MobileAlertDto list
+    Assistant: MobileAssistantDto option
 } with
     static member Empty =
         {
@@ -255,6 +290,7 @@ type MobileDashboardSnapshot = {
             UnusedVolumeCount = 0
             UnusedVolumeBytes = 0L
             Alerts = []
+            Assistant = None
         }
 
 /// <summary>PC UI へ通知するスマホセッション状態。</summary>
@@ -435,6 +471,36 @@ type MobileSessionServer() =
                    isAnonymous = v.IsAnonymous
                    isUnused = v.IsUnused
                    attachedSummary = v.AttachedSummary |})
+        let assistantMapped =
+            snap.Assistant
+            |> Option.map (fun a ->
+                {| overallSeverity = a.OverallSeverity
+                   overallTitle = a.OverallTitle
+                   sourceLabel = a.SourceLabel
+                   diskText = a.DiskText
+                   diskLevel = a.DiskLevel
+                   memoryText = a.MemoryText
+                   memoryLevel = a.MemoryLevel
+                   headroomText = a.HeadroomText
+                   headroomDisclaimer = a.HeadroomDisclaimer
+                   speechSummary = a.SpeechSummary
+                   advices =
+                       a.Advices
+                       |> List.map (fun adv ->
+                           {| severity = adv.Severity
+                              title = adv.Title
+                              summary = adv.Summary
+                              detail = adv.Detail
+                              configSnippet = adv.ConfigSnippet |})
+                   spaceConsumers =
+                       a.SpaceConsumers
+                       |> List.map (fun sc ->
+                           {| category = sc.Category
+                              name = sc.Name
+                              sizeText = sc.SizeText
+                              reclaimableText = sc.ReclaimableText
+                              detailText = sc.DetailText |}) |})
+            |> Option.defaultValue Unchecked.defaultof<_>
         JsonSerializer.Serialize(
             {| updatedAtUtc = snap.UpdatedAtUtc
                lang = (if isJa then "ja-JP" else "en-US")
@@ -446,7 +512,8 @@ type MobileSessionServer() =
                unusedVolumeText = VolumeParser.formatByteSize snap.UnusedVolumeBytes
                containers = containersMapped
                volumes = volumesMapped
-               alerts = alertsMapped |})
+               alerts = alertsMapped
+               assistant = assistantMapped |})
 
     let buildErrorHtml (lang: string) (reason: MobileSessionAuth.AccessDeniedReason) : string =
         let isJa = (FaqData.resolveFaqLanguage lang) = "ja-JP"
@@ -506,6 +573,7 @@ type MobileSessionServer() =
         let tTabOverview = if isJa then "一覧・状態" else "Overview"
         let tTabVolumes = if isJa then "ボリューム" else "Volumes"
         let tTabAlerts = if isJa then "アラート" else "Alerts"
+        let tTabAssistant = if isJa then "アシスタント" else "Assistant"
         let tTabFaq = if isJa then "初心者 FAQ" else "Beginner FAQ"
         let tFooter = if isJa then "同一 Wi-Fi 内・読み取り専用 / 操作や外部公開は行いません" else "Same Wi-Fi Read-Only · No remote control or public exposure"
 
@@ -522,6 +590,12 @@ type MobileSessionServer() =
                    noContainers = if isJa then "コンテナはありません。" else "No containers."
                    noVolumes = if isJa then "ボリュームはありません。" else "No volumes."
                    noAlerts = if isJa then "アラートはまだありません。" else "No alerts yet."
+                   noAssistant = if isJa then "アシスタント診断データがまだありません。" else "No assistant report yet."
+                   assistantDiskLbl = if isJa then "ディスク使用率" else "Disk usage"
+                   assistantMemLbl = if isJa then "メモリ使用率" else "Memory usage"
+                   assistantHeadroomLbl = if isJa then "増設余裕の目安" else "Headroom estimate"
+                   assistantSpaceTitle = if isJa then "容量を消費している場所" else "Top Space Consumers"
+                   speakSummary = if isJa then "🔊 要約を読み上げ" else "🔊 Read summary"
                    unused = if isJa then "未使用" else "Unused"
                    inUse = if isJa then "使用中" else "In use"
                    anon = if isJa then "匿名" else "Anonymous"
@@ -614,12 +688,14 @@ type MobileSessionServer() =
     <button type="button" class="tab-btn active" onclick="showTab('containers', this)">🐳 {enc tTabOverview}</button>
     <button type="button" class="tab-btn" onclick="showTab('volumes', this)">📦 {enc tTabVolumes}</button>
     <button type="button" class="tab-btn" onclick="showTab('alerts', this)">🚨 {enc tTabAlerts}</button>
+    <button type="button" class="tab-btn" onclick="showTab('assistant', this)">🐧 {enc tTabAssistant}</button>
     <button type="button" class="tab-btn" onclick="showTab('faq', this)">❓ {enc tTabFaq}</button>
   </div>
 
   <div id="tab-containers"></div>
   <div id="tab-volumes" style="display:none;"></div>
   <div id="tab-alerts" style="display:none;"></div>
+  <div id="tab-assistant" style="display:none;"></div>
   <div id="tab-faq" style="display:none;"></div>
 
   <div class="footer">{enc tFooter}</div>
@@ -647,7 +723,7 @@ function switchLang(code) {{
 }}
 
 function showTab(name, btn) {{
-  ['containers','volumes','alerts','faq'].forEach(t => {{
+  ['containers','volumes','alerts','assistant','faq'].forEach(t => {{
     const el = document.getElementById('tab-' + t);
     if (el) el.style.display = (t === name) ? 'block' : 'none';
   }});
@@ -754,6 +830,47 @@ function renderSnapshot() {{
       return '<div class="card"><div class="row-head"><span class="name"><span class="pill ' + cls + '">' + esc(a.severity) + '</span> ' + esc(a.title || a.category) + '</span><span class="meta">' + esc(a.occurredAtLocal) + '</span></div>' +
         '<div class="meta">' + esc(a.targetName) + ' — ' + esc(a.message) + '</div></div>';
     }}).join('');
+  }}
+
+  const asEl = document.getElementById('tab-assistant');
+  const asst = SNAP.assistant;
+  if (!asst) {{
+    asEl.innerHTML = '<div class="card"><div class="meta">' + esc(L.noAssistant) + '</div></div>';
+  }} else {{
+    const ovCls = asst.overallSeverity === 'danger' ? 'pill-bad' : (asst.overallSeverity === 'warning' ? 'pill-warn' : (asst.overallSeverity === 'ok' ? 'pill-ok' : 'pill-muted'));
+    const diskCls = asst.diskLevel >= 2 ? 'pill-bad' : (asst.diskLevel === 1 ? 'pill-warn' : 'pill-ok');
+    const memCls = asst.memoryLevel >= 2 ? 'pill-bad' : (asst.memoryLevel === 1 ? 'pill-warn' : 'pill-ok');
+    let html = '<div class="card"><div class="row-head"><span><span class="pill ' + ovCls + '">' + esc(asst.overallTitle) + '</span></span>' +
+      '<button type="button" class="tts-btn" data-tts="' + esc(asst.speechSummary || asst.overallTitle) + '" onclick="speakText(this.getAttribute(\'data-tts\'), this)">' + esc(L.speakSummary) + '</button></div>' +
+      '<div class="meta">' + esc(asst.sourceLabel) + '</div></div>';
+
+    html += '<div class="summary-grid">' +
+      '<div class="stat-card"><div class="stat-lbl">' + esc(L.assistantDiskLbl) + '</div><div class="stat-val"><span class="pill ' + diskCls + '">' + esc(asst.diskText || '--') + '</span></div></div>' +
+      '<div class="stat-card"><div class="stat-lbl">' + esc(L.assistantMemLbl) + '</div><div class="stat-val"><span class="pill ' + memCls + '">' + esc(asst.memoryText || '--') + '</span></div></div>' +
+      '</div>';
+
+    html += '<div class="card"><div class="stat-lbl">' + esc(L.assistantHeadroomLbl) + '</div><div class="stat-val">' + esc(asst.headroomText || '--') + '</div>' +
+      (asst.headroomDisclaimer ? '<div class="meta">' + esc(asst.headroomDisclaimer) + '</div>' : '') + '</div>';
+
+    (asst.advices || []).forEach(adv => {{
+      const cls = adv.severity === 'danger' ? 'pill-bad' : (adv.severity === 'warning' ? 'pill-warn' : (adv.severity === 'ok' ? 'pill-ok' : 'pill-muted'));
+      html += '<div class="card"><div class="row-head"><span class="name">' + esc(adv.title) + '</span><span class="pill ' + cls + '">' + esc(adv.severity) + '</span></div>' +
+        '<div class="meta" style="color:#E2E8F0;">' + esc(adv.summary) + '</div>' +
+        (adv.detail ? '<div class="meta">' + esc(adv.detail) + '</div>' : '') +
+        (adv.configSnippet ? '<pre style="background:#0F172A;border:1px solid #334155;border-radius:8px;padding:8px;overflow-x:auto;font-size:11.5px;color:#CBD5E1;margin-top:8px;">' + esc(adv.configSnippet) + '</pre>' : '') +
+        '</div>';
+    }});
+
+    const consumers = asst.spaceConsumers || [];
+    if (consumers.length > 0) {{
+      html += '<h3 style="margin:12px 0 6px; font-size:14px; color:#38BDF8;">' + esc(L.assistantSpaceTitle) + '</h3>';
+      consumers.forEach(sc => {{
+        html += '<div class="card"><div class="row-head"><span class="name">' + esc(sc.category) + ' · ' + esc(sc.name) + '</span><span class="pill pill-muted">' + esc(sc.sizeText) + '</span></div>' +
+          (sc.reclaimableText || sc.detailText ? '<div class="meta">' + esc([sc.reclaimableText, sc.detailText].filter(Boolean).join(' · ')) + '</div>' : '') +
+          '</div>';
+      }});
+    }}
+    asEl.innerHTML = html;
   }}
 }}
 

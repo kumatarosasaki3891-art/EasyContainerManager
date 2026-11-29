@@ -6,6 +6,7 @@ open Avalonia.Data.Core
 open Avalonia.Data.Core.Plugins
 open Avalonia.Markup.Xaml
 open Avalonia.Styling
+open EasyContainerManager.Services
 open EasyContainerManager.ViewModels
 open EasyContainerManager.Views
 
@@ -28,26 +29,30 @@ type App() =
 
         match this.ApplicationLifetime with
         | :? IClassicDesktopStyleApplicationLifetime as desktop ->
-            let createMainWindow runtime =
-                let needsComposeMigration =
-                    settings.ComposeProjects
-                    |> Seq.exists (fun project -> project.ConnectionId = "local" && System.String.IsNullOrWhiteSpace(project.Engine))
-                let viewModel = new MainViewModel(settingsOverride = settings, runtime = runtime)
-                if needsComposeMigration then AppSettings.Save(settings)
-                MainWindow(DataContext = viewModel)
-            let installed = ContainerRuntime.detectInstalled()
-            match ContainerRuntime.resolveStartupRuntime installed with
-            | Some runtime -> desktop.MainWindow <- createMainWindow runtime
-            | None ->
-                let selectionWindow = RuntimeSelectionWindow()
-                selectionWindow.SetLanguage(settings.Language)
-                selectionWindow.SetAvailableRuntimes(installed)
-                desktop.MainWindow <- selectionWindow
-                selectionWindow.RuntimeSelected.Add(fun runtime ->
-                    let mainWindow = createMainWindow runtime
-                    desktop.MainWindow <- mainWindow
-                    mainWindow.Show()
-                    selectionWindow.Close())
+            if DevToolsConfig.AutoExportStoreScreenshots then
+                let viewModel = new MainViewModel(settingsOverride = settings, startAutomatically = false, runtime = Docker)
+                desktop.MainWindow <- MainWindow(DataContext = viewModel)
+            else
+                let createMainWindow runtime =
+                    let needsComposeMigration =
+                        settings.ComposeProjects
+                        |> Seq.exists (fun project -> project.ConnectionId = "local" && System.String.IsNullOrWhiteSpace(project.Engine))
+                    let viewModel = new MainViewModel(settingsOverride = settings, runtime = runtime)
+                    if needsComposeMigration then AppSettings.Save(settings)
+                    MainWindow(DataContext = viewModel)
+                let installed = ContainerRuntime.detectInstalled()
+                match ContainerRuntime.resolveStartupRuntime installed with
+                | Some runtime -> desktop.MainWindow <- createMainWindow runtime
+                | None ->
+                    let selectionWindow = RuntimeSelectionWindow()
+                    selectionWindow.SetLanguage(settings.Language)
+                    selectionWindow.SetAvailableRuntimes(installed)
+                    desktop.MainWindow <- selectionWindow
+                    selectionWindow.RuntimeSelected.Add(fun runtime ->
+                        let mainWindow = createMainWindow runtime
+                        desktop.MainWindow <- mainWindow
+                        mainWindow.Show()
+                        selectionWindow.Close())
         | _ -> ()
 
         base.OnFrameworkInitializationCompleted()

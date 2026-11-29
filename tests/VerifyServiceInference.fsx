@@ -9,6 +9,7 @@
 #load "../EasyContainerManager/Models/VolumeInfo.fs"
 #load "../EasyContainerManager/Models/FaqData.fs"
 #load "../EasyContainerManager/Models/ImageInfo.fs"
+#load "../EasyContainerManager/Models/AssistantAdvisor.fs"
 #load "../EasyContainerManager/Models/SshConnection.fs"
 #load "../EasyContainerManager/Models/ComposeProject.fs"
 #load "../EasyContainerManager/Models/ComposeRepository.fs"
@@ -19,15 +20,23 @@
 #load "../EasyContainerManager/AppSettings.fs"
 #load "../EasyContainerManager/ContainerCli.fs"
 #load "../EasyContainerManager/Services/QrCodeGenerator.fs"
+#load "../EasyContainerManager/Services/SpeechService.fs"
+#load "../EasyContainerManager/Services/DevScreenshotSupport.fs"
 #load "../EasyContainerManager/Services/MobileSessionServer.fs"
 #load "../EasyContainerManager/Models/ChoiceOption.fs"
 #load "../EasyContainerManager/ViewModels/ViewModelBase.fs"
 #load "../EasyContainerManager/ViewModels/MainViewModel.fs"
 
 open System
+open System.IO
 open EasyContainerManager
 open EasyContainerManager.Models
 open EasyContainerManager.ViewModels
+
+let testDbPath = Path.Combine(Path.GetTempPath(), sprintf "easycontainer_servinf_%s.db" (Guid.NewGuid().ToString("N")))
+let testSettingsPath = Path.Combine(Path.GetTempPath(), sprintf "easycontainer_servinf_%s_settings.json" (Guid.NewGuid().ToString("N")))
+ComposeRepository.CustomDatabasePath <- Some testDbPath
+AppSettings.CustomFilePath <- Some testSettingsPath
 
 let mutable checks = 0
 let check name condition =
@@ -273,5 +282,9 @@ check "grafana image and port 3000 produce no inference candidates" (
 )
 
 (vm :> IDisposable).Dispose()
+ComposeRepository.CustomDatabasePath <- None
+AppSettings.CustomFilePath <- None
+try if File.Exists(testDbPath) then File.Delete(testDbPath) with _ -> ()
+try if File.Exists(testSettingsPath) then File.Delete(testSettingsPath) with _ -> ()
 
 printfn "\nAll %d service inference tests passed successfully!" checks

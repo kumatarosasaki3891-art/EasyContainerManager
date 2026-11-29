@@ -28,7 +28,9 @@ type MainViewModel(
     ?statsFetcher: (unit -> Async<Result<ContainerStats list, string>>),
     ?connectionChecker: (unit -> Async<Result<unit, string * string>>),
     ?volumeListFetcher: (unit -> Async<Result<VolumeSnapshot list, string>>),
-    ?osNotifier: (string -> string -> unit)
+    ?osNotifier: (string -> string -> unit),
+    ?hostResourceFetcher: (unit -> Async<Result<HostResourceSnapshot, string>>),
+    ?speechSpeaker: (string -> string -> string -> Result<bool, string>)
 ) as this =
     inherit ViewModelBase()
 
@@ -137,6 +139,16 @@ type MainViewModel(
     let mutable mobileSessionStatusText = ""
     let mutable mobileLockedClientText = ""
     let mutable mobileSessionError = ""
+    let speechService = new SpeechService()
+    let mutable isSpeechActive = false
+    let mutable activeSpeechKey: string option = None
+    let mutable latestHostResources: HostResourceSnapshot option = None
+    let mutable assistantReport: AssistantReport option = None
+    let mutable previousAssistantAlertLevels = Map.empty<string, int>
+    let mutable isRefreshingAssistant = false
+    let mutable devControlsHiddenForCapture = false
+    let mutable isDemoModeActive = false
+    let mutable demoSavedAutoRefresh = false
     let mutable logText = localize "ログを表示するコンテナを選択してください。" "Select a container to view its logs."
     let mutable composeLogText = localize "Composeプロジェクトを選択してください。" "Select a Compose project."
     let mutable statusMessage = localize "コンテナを読み込み中..." "Loading containers..."
@@ -191,9 +203,9 @@ type MainViewModel(
             let asm = typeof<MainViewModel>.Assembly
             if asm.GetName().Name = "EasyContainerManager" then
                 let v = asm.GetName().Version
-                if isNull v then "1.2.1" else sprintf "%d.%d.%d" v.Major v.Minor (max 0 v.Build)
+                if isNull v then "1.3.0" else sprintf "%d.%d.%d" v.Major v.Minor (max 0 v.Build)
             else
-                "1.2.1"
+                "1.3.0"
     let postOnUI action =
         if isNull Dispatcher.UIThread then action()
         else
@@ -517,6 +529,10 @@ type MainViewModel(
             containerMonitorBaselineDone <- false
             previousContainerSnapshots <- Map.empty
             previousVolumeAlertLevels <- Map.empty
+            latestHostResources <- None
+            assistantReport <- None
+            previousAssistantAlertLevels <- Map.empty
+            this.NotifyAssistantProperties()
             this.SelectedContainer <- null
             this.SelectedImage <- null
             this.SelectedVolume <- null
@@ -611,8 +627,11 @@ type MainViewModel(
                         else async.Return true
                     let! composeOk = refreshComposeStatuses()
                     let! statsOk = refreshStatsCore()
+                    let! assistantOk =
+                        if shouldRefreshVolumes || assistantReport.IsNone then this.RefreshAssistantCore()
+                        else async.Return true
                     this.PushMobileSnapshotIfRunning()
-                    if containersOk && imagesOk && volumesOk && composeOk && statsOk then
+                    if containersOk && imagesOk && volumesOk && composeOk && statsOk && assistantOk then
                         match pendingRefreshStatus with
                         | Some msg -> this.ShowStatus(msg)
                         | None -> this.ClearErrorStatus()
@@ -839,6 +858,11 @@ type MainViewModel(
         this.RefreshLanIpCandidates()
         mobileServer.SessionStateChanged.Add(fun st -> postOnUI (fun () -> this.ApplyMobileSessionStatus(st)))
         this.ApplyMobileSessionStatus(mobileServer.GetStatus())
+        speechService.StateChanged.Add(fun (sp, key) ->
+            postOnUI (fun () ->
+                isSpeechActive <- sp
+                activeSpeechKey <- key
+                this.NotifySpeechProperties()))
         timer.Tick.Add(fun _ -> if not refreshing then refreshDashboard false |> Async.StartImmediate)
         if defaultArg startAutomatically true then
             if autoRefresh then timer.Start()
@@ -967,6 +991,10 @@ type MainViewModel(
                     previousContainerSnapshots <- Map.empty
                     previousVolumeAlertLevels <- Map.empty
                     latestDiagnosticsSummaries <- Map.empty
+                    latestHostResources <- None
+                    assistantReport <- None
+                    previousAssistantAlertLevels <- Map.empty
+                    this.NotifyAssistantProperties()
                     this.SelectedVolume <- null
                     this.NotifyProperty(nameof this.VolumeSummaryText)
                     this.NotifyProperty(nameof this.UnusedVolumeSummaryText)
@@ -1033,73 +1061,84 @@ type MainViewModel(
 
     member _.Languages = languageOptions
 
+    member private this.ApplyLanguage(code: string, persistToSettings: bool) =
+        let normalized = Localization.normalizeCode(code)
+        if languageCode <> normalized then
+            languageCode <- normalized
+            selectedFaqLangKey <- FaqData.resolveFaqLanguage languageCode
+            this.OnPropertyChanged(nameof this.Language)
+            if persistToSettings then
+                settings.Language <- languageCode
+                AppSettings.Save(settings)
+            for container in containers do container.LanguageCode <- languageCode
+            for vol in volumes do vol.LanguageCode <- languageCode
+            for project in composeProjects do project.LanguageCode <- languageCode
+            for item in stats do item.LanguageCode <- languageCode
+            connectionOptions.[0].Label <- localize "ローカル" "Local"
+            themeOptions.[0].Label <- localize "OS設定" "System"
+            themeOptions.[1].Label <- localize "ライト" "Light"
+            themeOptions.[2].Label <- localize "ダーク" "Dark"
+            for propertyName in
+                [ nameof this.IsEnglish; nameof this.ThemeOptions; nameof this.Theme
+                  nameof this.AppTitle; nameof this.AppSubtitle
+                  nameof this.RuntimeModeLabel; nameof this.ShowContainerEngineStart; nameof this.CanStartContainerEngine
+                  nameof this.ConnectionHelp; nameof this.DetailsLabel
+                  nameof this.ConnectionLabel; nameof this.SshLabel; nameof this.HostLabel; nameof this.PortLabel
+                  nameof this.EngineLabel; nameof this.LastConnectedLabel
+                  nameof this.UserLabel; nameof this.PrivateKeyLabel; nameof this.PrivateKeyHintLabel; nameof this.PrivateKeyPlaceholder
+                  nameof this.TestConnectionLabel
+                  nameof this.SaveSshLabel; nameof this.NewSshLabel
+                  nameof this.NotificationsLabel; nameof this.WarningLabel; nameof this.MemoryPercentLabel
+                  nameof this.RefreshLabel; nameof this.RefreshIntervalLabel; nameof this.TabContainersLabel
+                  nameof this.TabImagesLabel; nameof this.TabVolumesLabel; nameof this.TabComposeLabel
+                  nameof this.ContainerNameLabel; nameof this.StateLabel; nameof this.PublishedPortsLabel
+                  nameof this.ImageLabel; nameof this.CreatedAtLabel
+                  nameof this.StartLabel; nameof this.StopLabel; nameof this.RestartLabel
+                  nameof this.EnterContainerLabel; nameof this.TerminalLabel
+                  nameof this.DeleteLabel; nameof this.FollowLogsLabel; nameof this.ContainerLogsLabel
+                  nameof this.ImagePullPlaceholder; nameof this.PullImageLabel
+                  nameof this.RepositoryLabel; nameof this.TagLabel; nameof this.SizeLabel
+                  nameof this.DeleteImageLabel; nameof this.ComposeNamePlaceholder
+                  nameof this.ComposePathPlaceholder; nameof this.BrowseFolderLabel
+                  nameof this.RegisterLabel; nameof this.BrowserUrlPlaceholder
+                  nameof this.NameLabel; nameof this.FolderPathLabel
+                  nameof this.ComposeStatusLabel; nameof this.ComposeStartLabel
+                  nameof this.ComposeStopLabel; nameof this.ComposeRestartLabel
+                  nameof this.ComposeLogsLabel; nameof this.BrowserButtonLabel
+                  nameof this.RemoveProjectLabel; nameof this.DesktopStartButtonLabel
+                  nameof this.FolderPickerTitle; nameof this.MonitoringLabel; nameof this.DockerStatsLabel
+                  nameof this.CpuLabel; nameof this.MemoryLabel; nameof this.NetworkLabel
+                  nameof this.ComposeRunningCountLabel; nameof this.FollowComposeLogsLabel
+                  nameof this.InferredServicesLabel; nameof this.InferredServicesNote; nameof this.InferredServicesText
+                  nameof this.InferenceDialogTitle; nameof this.InferenceImageHeader; nameof this.InferencePortsHeader
+                  nameof this.InferenceNoMaterialText; nameof this.InferenceDialogNote; nameof this.CloseLabel
+                  nameof this.InferenceDetailButtonLabel; nameof this.ImageCandidateText; nameof this.PortCandidatesTexts
+                  nameof this.OperationLogHeader; nameof this.OperationLogEmptyText
+                  nameof this.SelectedContainerOperationLogs; nameof this.SelectedComposeOperationLogs
+                  nameof this.MountedVolumesLabel; nameof this.SelectedContainerMountsText ] do
+                this.OnPropertyChanged(propertyName)
+            this.NotifyDiagnosticsProperties()
+            this.NotifyInfoProperties()
+            this.NotifyV12Properties()
+            this.RecomputeAssistantReport(false)
+            this.NotifyV13Properties()
+            this.ApplyMobileSessionStatus(mobileServer.GetStatus())
+            this.PushMobileSnapshotIfRunning()
+            if isNull selectedContainer then
+                this.ShowLogs(localize "ログを表示するコンテナを選択してください。" "Select a container to view its logs.")
+            if isNull selectedComposeProject then
+                this.ShowComposeLogs(localize "Composeプロジェクトを選択してください。" "Select a Compose project.")
+            this.RefreshDockerDesktopState()
+            if isDemoModeActive then
+                this.ShowStatus(localize "サンプルデータを表示中です（読み取り専用デモ）" "Showing sample data (read-only demo)")
+            else
+                this.ShowStatus(localize "表示言語を日本語にしました" "Language changed to English")
+
     member this.Language
         with get () = languageOptions |> Array.find (fun option -> option.Key = languageCode)
         and set (option: ChoiceOption) =
             if not (isNull option) && languageCode <> option.Key then
-                languageCode <- Localization.normalizeCode(option.Key)
-                selectedFaqLangKey <- FaqData.resolveFaqLanguage languageCode
-                this.OnPropertyChanged(nameof this.Language)
-                settings.Language <- languageCode
-                AppSettings.Save(settings)
-                for container in containers do container.LanguageCode <- languageCode
-                for vol in volumes do vol.LanguageCode <- languageCode
-                for project in composeProjects do project.LanguageCode <- languageCode
-                for item in stats do item.LanguageCode <- languageCode
-                connectionOptions.[0].Label <- localize "ローカル" "Local"
-                themeOptions.[0].Label <- localize "OS設定" "System"
-                themeOptions.[1].Label <- localize "ライト" "Light"
-                themeOptions.[2].Label <- localize "ダーク" "Dark"
-                for propertyName in
-                    [ nameof this.IsEnglish; nameof this.ThemeOptions; nameof this.Theme
-                      nameof this.AppTitle; nameof this.AppSubtitle
-                      nameof this.RuntimeModeLabel; nameof this.ShowContainerEngineStart; nameof this.CanStartContainerEngine
-                      nameof this.ConnectionHelp; nameof this.DetailsLabel
-                      nameof this.ConnectionLabel; nameof this.SshLabel; nameof this.HostLabel; nameof this.PortLabel
-                      nameof this.EngineLabel; nameof this.LastConnectedLabel
-                      nameof this.UserLabel; nameof this.PrivateKeyLabel; nameof this.PrivateKeyHintLabel; nameof this.PrivateKeyPlaceholder
-                      nameof this.TestConnectionLabel
-                      nameof this.SaveSshLabel; nameof this.NewSshLabel
-                      nameof this.NotificationsLabel; nameof this.WarningLabel; nameof this.MemoryPercentLabel
-                      nameof this.RefreshLabel; nameof this.RefreshIntervalLabel; nameof this.TabContainersLabel
-                      nameof this.TabImagesLabel; nameof this.TabVolumesLabel; nameof this.TabComposeLabel
-                      nameof this.ContainerNameLabel; nameof this.StateLabel; nameof this.PublishedPortsLabel
-                      nameof this.ImageLabel; nameof this.CreatedAtLabel
-                      nameof this.StartLabel; nameof this.StopLabel; nameof this.RestartLabel
-                      nameof this.EnterContainerLabel; nameof this.TerminalLabel
-                      nameof this.DeleteLabel; nameof this.FollowLogsLabel; nameof this.ContainerLogsLabel
-                      nameof this.ImagePullPlaceholder; nameof this.PullImageLabel
-                      nameof this.RepositoryLabel; nameof this.TagLabel; nameof this.SizeLabel
-                      nameof this.DeleteImageLabel; nameof this.ComposeNamePlaceholder
-                      nameof this.ComposePathPlaceholder; nameof this.BrowseFolderLabel
-                      nameof this.RegisterLabel; nameof this.BrowserUrlPlaceholder
-                      nameof this.NameLabel; nameof this.FolderPathLabel
-                      nameof this.ComposeStatusLabel; nameof this.ComposeStartLabel
-                      nameof this.ComposeStopLabel; nameof this.ComposeRestartLabel
-                      nameof this.ComposeLogsLabel; nameof this.BrowserButtonLabel
-                      nameof this.RemoveProjectLabel; nameof this.DesktopStartButtonLabel
-                      nameof this.FolderPickerTitle; nameof this.MonitoringLabel; nameof this.DockerStatsLabel
-                      nameof this.CpuLabel; nameof this.MemoryLabel; nameof this.NetworkLabel
-                      nameof this.ComposeRunningCountLabel; nameof this.FollowComposeLogsLabel
-                      nameof this.InferredServicesLabel; nameof this.InferredServicesNote; nameof this.InferredServicesText
-                      nameof this.InferenceDialogTitle; nameof this.InferenceImageHeader; nameof this.InferencePortsHeader
-                      nameof this.InferenceNoMaterialText; nameof this.InferenceDialogNote; nameof this.CloseLabel
-                      nameof this.InferenceDetailButtonLabel; nameof this.ImageCandidateText; nameof this.PortCandidatesTexts
-                      nameof this.OperationLogHeader; nameof this.OperationLogEmptyText
-                      nameof this.SelectedContainerOperationLogs; nameof this.SelectedComposeOperationLogs
-                      nameof this.MountedVolumesLabel; nameof this.SelectedContainerMountsText ] do
-                    this.OnPropertyChanged(propertyName)
-                this.NotifyDiagnosticsProperties()
-                this.NotifyInfoProperties()
-                this.NotifyV12Properties()
-                this.ApplyMobileSessionStatus(mobileServer.GetStatus())
-                this.PushMobileSnapshotIfRunning()
-                if isNull selectedContainer then
-                    this.ShowLogs(localize "ログを表示するコンテナを選択してください。" "Select a container to view its logs.")
-                if isNull selectedComposeProject then
-                    this.ShowComposeLogs(localize "Composeプロジェクトを選択してください。" "Select a Compose project.")
-                this.RefreshDockerDesktopState()
-                this.ShowStatus(localize "表示言語を日本語にしました" "Language changed to English")
+                this.ApplyLanguage(option.Key, true)
 
     member _.IsEnglish = languageCode = "en-US"
     member _.AppTitle = localize "簡単コンテナ管理" "Easy Container Manager"
@@ -1760,7 +1799,7 @@ type MainViewModel(
                     this.IsDiagnosticsDialogOpen <- false
                 this.NotifyDiagnosticsProperties()
                 this.RefreshSelectedContainerOperationLogs()
-                if not updatingContainerList then
+                if not updatingContainerList && not isDemoModeActive then
                     match value with
                     | null ->
                         stopLogFollow()
@@ -2610,6 +2649,48 @@ type MainViewModel(
                     Title = Localization.translateKey languageCode a.TitleKey
                     Message = a.Message
                 })
+        let assistantDto =
+            assistantReport
+            |> Option.map (fun r ->
+                let sevStr (s: AssistantSeverity) =
+                    match s with
+                    | AssistantSeverity.Danger -> "danger"
+                    | AssistantSeverity.Warning -> "warning"
+                    | AssistantSeverity.Info -> "info"
+                    | AssistantSeverity.Ok -> "ok"
+                {
+                    OverallSeverity = sevStr r.OverallSeverity
+                    OverallTitle = this.AssistantOverallTitle
+                    SourceLabel = this.AssistantSourceLabel
+                    DiskText = this.AssistantDiskPercentText
+                    DiskLevel = r.DiskLevel
+                    MemoryText = this.AssistantMemoryPercentText
+                    MemoryLevel = r.MemoryLevel
+                    HeadroomText = this.AssistantHeadroomValueText
+                    HeadroomDisclaimer = this.AssistantHeadroomDisclaimer
+                    SpeechSummary = r.SpeechSummary
+                    Advices =
+                        r.Advices
+                        |> List.map (fun a ->
+                            {
+                                Severity = sevStr a.Severity
+                                Title = Localization.translateKey languageCode a.TitleKey
+                                Summary = a.Summary
+                                Detail = a.Detail
+                                ConfigSnippet = a.ConfigSnippet |> Option.defaultValue ""
+                            })
+                    SpaceConsumers =
+                        r.SpaceConsumers
+                        |> List.map (fun s ->
+                            let disp = SpaceConsumerDisplayItem(s, languageCode)
+                            {
+                                Category = disp.CategoryLabel
+                                Name = disp.Name
+                                SizeText = disp.SizeText
+                                ReclaimableText = disp.ReclaimableText
+                                DetailText = disp.DetailText
+                            })
+                })
         {
             UpdatedAtUtc = DateTimeOffset.UtcNow.ToString("o")
             LanguageCode = languageCode
@@ -2621,6 +2702,7 @@ type MainViewModel(
             UnusedVolumeCount = unusedVols.Length
             UnusedVolumeBytes = unusedVolBytes
             Alerts = alertDtos
+            Assistant = assistantDto
         }
 
     member private this.PushMobileSnapshotIfRunning() =
@@ -2786,11 +2868,431 @@ type MainViewModel(
         this.OnPropertyChanged(nameof this.MobileReissueLabel)
         this.OnPropertyChanged(nameof this.MobileLoopbackHintText)
 
+    // --- 🐧 ルールベース アシスタント & 音声読み上げ（v1.3） ---
+
+    member private this.RecomputeAssistantReport(emitAlerts: bool) =
+        match latestHostResources with
+        | None ->
+            assistantReport <- None
+            this.NotifyAssistantProperties()
+        | Some host ->
+            let volSnaps = volumes |> Seq.map (fun v -> v.Snapshot) |> Seq.toList
+            let imgList = images |> Seq.toList
+            let statList = stats |> Seq.toList
+            let report = AssistantAdvisor.evaluate languageCode host statList volSnaps imgList
+            assistantReport <- Some report
+            if emitAlerts then
+                let alerts, nextLevels =
+                    AlertMonitor.detectAssistantAlerts previousAssistantAlertLevels report DateTimeOffset.UtcNow
+                previousAssistantAlertLevels <- nextLevels
+                for a in alerts do
+                    this.RecordAndNotifyAlert(a, true)
+            this.NotifyAssistantProperties()
+
+    member internal this.RefreshAssistantCore() : Async<bool> = async {
+        isRefreshingAssistant <- true
+        this.NotifyProperty(nameof this.IsRefreshingAssistant)
+        try
+            let! result =
+                match hostResourceFetcher with
+                | Some fetcher -> fetcher()
+                | None when containerListFetcher.IsSome ->
+                    async.Return (Ok {
+                        CollectedAtUtc = DateTimeOffset.UtcNow.ToString("o")
+                        SourceKind = ResourceSourceKind.EngineOnly
+                        EngineOs = ""
+                        DockerRootDir = ""
+                        EngineCpuCount = None
+                        EngineMemTotalBytes = None
+                        Disk = None
+                        Memory = None
+                        SystemDf = []
+                        ContainerLogs = []
+                    })
+                | None -> docker.GetHostResources(containers |> Seq.toList)
+            match result with
+            | Ok host ->
+                latestHostResources <- Some host
+                this.RecomputeAssistantReport(true)
+                this.PushMobileSnapshotIfRunning()
+                return true
+            | Error _ ->
+                return false
+        finally
+            isRefreshingAssistant <- false
+            this.NotifyProperty(nameof this.IsRefreshingAssistant)
+    }
+
+    member _.RefreshAssistantAsync() = async {
+        if dockerDesktopState = "running" then
+            let! _ = this.RefreshAssistantCore()
+            ()
+    }
+
+    member _.IsRefreshingAssistant = isRefreshingAssistant
+    member _.HasAssistantReport = assistantReport.IsSome
+    member _.IsSpeaking = isSpeechActive
+    member _.ActiveSpeechKey = activeSpeechKey |> Option.defaultValue ""
+
+    member _.TabAssistantLabel = localize "アシスタント" "Assistant"
+    member _.AssistantReadOnlyNotice = localize "読み取り専用（設定変更やログ削除・prune は自動実行しません）" "Read-only (no settings changes, log deletion, or prune are run)"
+    member _.AssistantEmptyText = localize "まだリソース情報を受信していません。更新ボタンを押すか自動更新をお待ちください。" "No resource data collected yet. Click Refresh or wait for auto-refresh."
+    member _.AssistantAdviceHeader = localize "診断アドバイス・改善提案" "Advisor Recommendations"
+    member _.AssistantSpaceHeader = localize "容量を消費している場所" "Top Space Consumers"
+    member _.AssistantSpaceEmptyText = localize "容量消費の明細はありません。" "No space breakdown available."
+    member _.AssistantDiskTitle = localize "ディスク使用率" "Disk usage"
+    member _.AssistantMemoryTitle = localize "メモリ使用率" "Memory usage"
+    member _.AssistantHeadroomTitle = localize "増設・起動余裕の目安" "Headroom estimate"
+    member _.AssistantReanalyzeLabel = localize "再診断" "Re-diagnose"
+    member _.SpeakFaqButtonLabel = localize "読み上げ" "Read aloud"
+    member _.StopSpeakLabel = localize "読み上げ停止" "Stop reading"
+
+    member _.AssistantSpeakButtonLabel =
+        if isSpeechActive && activeSpeechKey = Some "assistant:summary" then
+            "⏹ " + localize "読み上げ停止" "Stop reading"
+        else
+            "🔊 " + localize "要約を読み上げ" "Read summary"
+
+    member _.AlertBannerSpeakButtonLabel =
+        if isSpeechActive && activeSpeechKey = Some "alert:banner" then "⏹" else "🔊"
+
+    member _.AssistantOverallBadge =
+        match assistantReport with
+        | Some r ->
+            match r.OverallSeverity with
+            | AssistantSeverity.Danger -> "🔴"
+            | AssistantSeverity.Warning -> "🟡"
+            | AssistantSeverity.Info -> "ℹ️"
+            | AssistantSeverity.Ok -> "🟢"
+        | None -> "🐧"
+
+    member _.AssistantOverallTitle =
+        match assistantReport with
+        | Some r ->
+            match r.OverallSeverity with
+            | AssistantSeverity.Danger -> localize "リソース逼迫（対応推奨）" "Resource critical"
+            | AssistantSeverity.Warning -> localize "リソース注意" "Resource warning"
+            | AssistantSeverity.Info -> localize "確認事項あり" "Info available"
+            | AssistantSeverity.Ok -> localize "安定稼働中" "Healthy"
+        | None -> localize "アシスタント" "Assistant"
+
+    member _.AssistantOverallBrush : IBrush =
+        match assistantReport with
+        | Some r ->
+            match r.OverallSeverity with
+            | AssistantSeverity.Danger -> Brushes.Crimson
+            | AssistantSeverity.Warning -> Brushes.DarkGoldenrod
+            | AssistantSeverity.Info -> Brushes.SteelBlue
+            | AssistantSeverity.Ok -> Brushes.SeaGreen
+        | None -> Brushes.Gray
+
+    member _.AssistantSourceLabel =
+        match assistantReport with
+        | Some r ->
+            match r.SourceKind with
+            | ResourceSourceKind.LinuxHost -> localize "取得元: Linux ホスト" "Source: Linux host"
+            | ResourceSourceKind.RemoteSshHost -> localize "取得元: SSH リモートホスト" "Source: Remote SSH host"
+            | ResourceSourceKind.WindowsHostAndVm -> localize "取得元: Windows ホスト + エンジン VM" "Source: Windows host + Engine VM"
+            | ResourceSourceKind.EngineOnly -> localize "取得元: コンテナエンジンのみ" "Source: Container engine only"
+        | None -> ""
+
+    member _.AssistantDiskPercentText =
+        match assistantReport |> Option.bind (fun r -> r.Disk) with
+        | Some d -> sprintf "%.1f%%" d.UsedPercent
+        | None -> localize "算出不可" "Unavailable"
+
+    member _.AssistantDiskDetailText =
+        match assistantReport |> Option.bind (fun r -> r.Disk) with
+        | Some d ->
+            let refNote = if d.IsHostReferenceOnly then localize "（ホストドライブ参考値）" " (Host drive reference)" else ""
+            sprintf "%s: %s / %s: %s (%s)%s"
+                (localize "利用可能" "Available")
+                (VolumeParser.formatByteSize d.AvailableBytes)
+                (localize "合計" "Total")
+                (VolumeParser.formatByteSize d.TotalBytes)
+                d.MountPoint
+                refNote
+        | None -> ""
+
+    member _.AssistantDiskBrush : IBrush =
+        match assistantReport with
+        | Some r when r.DiskLevel >= 2 -> Brushes.Crimson
+        | Some r when r.DiskLevel = 1 -> Brushes.DarkGoldenrod
+        | Some r when r.DiskLevel = 0 -> Brushes.SeaGreen
+        | _ -> Brushes.Gray
+
+    member _.AssistantMemoryPercentText =
+        match assistantReport |> Option.bind (fun r -> r.Memory) with
+        | Some m -> sprintf "%.1f%%" m.UsedPercent
+        | None -> localize "算出不可" "Unavailable"
+
+    member _.AssistantMemoryDetailText =
+        match assistantReport |> Option.bind (fun r -> r.Memory) with
+        | Some m ->
+            let estNote = if m.IsEngineVmEstimate then localize "（エンジン VM 推定値）" " (Engine VM estimate)" else ""
+            sprintf "%s: %s / %s: %s%s"
+                (localize "利用可能" "Available")
+                (VolumeParser.formatByteSize m.AvailableBytes)
+                (localize "合計" "Total")
+                (VolumeParser.formatByteSize m.TotalBytes)
+                estNote
+        | None -> ""
+
+    member _.AssistantMemoryBrush : IBrush =
+        match assistantReport with
+        | Some r when r.MemoryLevel >= 2 -> Brushes.Crimson
+        | Some r when r.MemoryLevel = 1 -> Brushes.DarkGoldenrod
+        | Some r when r.MemoryLevel = 0 -> Brushes.SeaGreen
+        | _ -> Brushes.Gray
+
+    member _.AssistantHeadroomValueText =
+        match assistantReport with
+        | Some r ->
+            match r.Headroom with
+            | Some h -> format "あと約 {0} 台" "~{0} more" [| box h.EstimatedAdditionalContainers |]
+            | None when r.DiskLevel >= 1 || r.MemoryLevel >= 1 -> localize "容量逼迫のため増設非推奨" "Expansion not recommended"
+            | None -> localize "算出不可" "Unavailable"
+        | None -> "--"
+
+    member _.AssistantHeadroomDetailText =
+        match assistantReport with
+        | Some r ->
+            match r.Headroom with
+            | Some h ->
+                format "平均使用メモリ {0} / 起動中 {1} 台から概算（目安であり保証値ではありません）"
+                    "Estimated from avg {0} across {1} running container(s) (rough guide only)"
+                    [| box (VolumeParser.formatByteSize h.AverageContainerMemoryBytes); box h.RunningSampleCount |]
+            | None when r.DiskLevel >= 1 || r.MemoryLevel >= 1 ->
+                localize "ディスクまたはメモリが警戒レベルのため新規追加は推奨されません。" "Disk or memory is under pressure; adding containers is not recommended."
+            | None ->
+                localize "稼働中コンテナの統計不足のため算出できません。" "Cannot estimate yet: no running container memory stats."
+        | None -> ""
+
+    member _.AssistantHeadroomDisclaimer =
+        localize "※稼働中コンテナの平均値に基づく目安です（安全余裕 20% 確保）。ワークロードにより変動します。"
+            "*Rough estimate based on running containers' average memory (keeping 20% reserve). Actual usage varies."
+
+    member _.AssistantAdviceItems : AssistantAdviceDisplayItem list =
+        match assistantReport with
+        | Some r -> r.Advices |> List.map (fun a -> AssistantAdviceDisplayItem(a, languageCode))
+        | None -> []
+
+    member _.AssistantSpaceConsumers : SpaceConsumerDisplayItem list =
+        match assistantReport with
+        | Some r -> r.SpaceConsumers |> List.map (fun s -> SpaceConsumerDisplayItem(s, languageCode))
+        | None -> []
+
+    member _.HasAssistantSpaceConsumers =
+        match assistantReport with
+        | Some r -> not (List.isEmpty r.SpaceConsumers)
+        | None -> false
+
+    member _.HasNoAssistantSpaceConsumers =
+        match assistantReport with
+        | Some r -> List.isEmpty r.SpaceConsumers
+        | None -> true
+
+    member private this.ToggleSpeakInternal(key: string, text: string) =
+        let res =
+            match speechSpeaker with
+            | Some custom ->
+                let r = custom key languageCode text
+                match r with
+                | Ok started ->
+                    isSpeechActive <- started
+                    activeSpeechKey <- if started then Some key else None
+                    this.NotifySpeechProperties()
+                | Error _ -> ()
+                r
+            | None -> speechService.ToggleSpeak(key, languageCode, text)
+        match res with
+        | Ok _ -> ()
+        | Error err -> this.ShowErrorStatus(err)
+
+    member this.ToggleSpeakAssistant() =
+        let text =
+            match assistantReport with
+            | Some r when not (String.IsNullOrWhiteSpace(r.SpeechSummary)) -> r.SpeechSummary
+            | _ -> this.AssistantEmptyText
+        this.ToggleSpeakInternal("assistant:summary", text)
+
+    member this.ToggleSpeakAlertBanner() =
+        match activeAlertBanner with
+        | Some a ->
+            let title = Localization.translateKey languageCode a.TitleKey
+            let text =
+                if String.IsNullOrWhiteSpace(a.TargetName) then sprintf "%s。 %s" title a.Message
+                else sprintf "%s。 %s。 %s" title a.TargetName a.Message
+            this.ToggleSpeakInternal("alert:banner", text)
+        | None -> ()
+
+    member this.ToggleSpeakFaq(item: FaqDisplayItem) =
+        this.ToggleSpeakInternal(item.SpeechKey, item.SpeechPayload)
+
+    member _.StopSpeaking() =
+        speechService.Stop()
+
+    member this.NotifySnippetCopied() =
+        this.ShowStatus(localize "設定例をクリップボードにコピーしました。" "Copied configuration snippet to clipboard.")
+
+    member private this.NotifySpeechProperties() =
+        this.OnPropertyChanged(nameof this.IsSpeaking)
+        this.OnPropertyChanged(nameof this.ActiveSpeechKey)
+        this.OnPropertyChanged(nameof this.AssistantSpeakButtonLabel)
+        this.OnPropertyChanged(nameof this.AlertBannerSpeakButtonLabel)
+
+    member private this.NotifyAssistantProperties() =
+        this.OnPropertyChanged(nameof this.HasAssistantReport)
+        this.OnPropertyChanged(nameof this.AssistantOverallBadge)
+        this.OnPropertyChanged(nameof this.AssistantOverallTitle)
+        this.OnPropertyChanged(nameof this.AssistantOverallBrush)
+        this.OnPropertyChanged(nameof this.AssistantSourceLabel)
+        this.OnPropertyChanged(nameof this.AssistantDiskPercentText)
+        this.OnPropertyChanged(nameof this.AssistantDiskDetailText)
+        this.OnPropertyChanged(nameof this.AssistantDiskBrush)
+        this.OnPropertyChanged(nameof this.AssistantMemoryPercentText)
+        this.OnPropertyChanged(nameof this.AssistantMemoryDetailText)
+        this.OnPropertyChanged(nameof this.AssistantMemoryBrush)
+        this.OnPropertyChanged(nameof this.AssistantHeadroomValueText)
+        this.OnPropertyChanged(nameof this.AssistantHeadroomDetailText)
+        this.OnPropertyChanged(nameof this.AssistantHeadroomDisclaimer)
+        this.OnPropertyChanged(nameof this.AssistantAdviceItems)
+        this.OnPropertyChanged(nameof this.AssistantSpaceConsumers)
+        this.OnPropertyChanged(nameof this.HasAssistantSpaceConsumers)
+        this.OnPropertyChanged(nameof this.HasNoAssistantSpaceConsumers)
+
+    member private this.NotifyV13Properties() =
+        this.OnPropertyChanged(nameof this.TabAssistantLabel)
+        this.OnPropertyChanged(nameof this.AssistantReadOnlyNotice)
+        this.OnPropertyChanged(nameof this.AssistantEmptyText)
+        this.OnPropertyChanged(nameof this.AssistantAdviceHeader)
+        this.OnPropertyChanged(nameof this.AssistantSpaceHeader)
+        this.OnPropertyChanged(nameof this.AssistantSpaceEmptyText)
+        this.OnPropertyChanged(nameof this.AssistantDiskTitle)
+        this.OnPropertyChanged(nameof this.AssistantMemoryTitle)
+        this.OnPropertyChanged(nameof this.AssistantHeadroomTitle)
+        this.OnPropertyChanged(nameof this.AssistantReanalyzeLabel)
+        this.OnPropertyChanged(nameof this.SpeakFaqButtonLabel)
+        this.OnPropertyChanged(nameof this.StopSpeakLabel)
+        this.OnPropertyChanged(nameof this.DevShotButtonText)
+        this.OnPropertyChanged(nameof this.DevLoadDemoHeader)
+        this.OnPropertyChanged(nameof this.DevRestoreRealHeader)
+        this.OnPropertyChanged(nameof this.DevCaptureCurrentHeader)
+        this.OnPropertyChanged(nameof this.DevCaptureAllLanguagesHeader)
+        this.OnPropertyChanged(nameof this.DevOpenFolderHeader)
+        this.NotifySpeechProperties()
+        this.NotifyAssistantProperties()
+
+    // --- 📸 Debug Store スクリーンショット撮影モード ---
+
+    member _.IsDevScreenshotMode : bool = DevToolsConfig.IsScreenshotModeEnabled
+    member _.ShowDevControls : bool = DevToolsConfig.IsScreenshotModeEnabled && not devControlsHiddenForCapture
+    member _.IsDemoModeActive : bool = isDemoModeActive
+    member _.CurrentLanguageCode = languageCode
+
+    member _.DevShotButtonText = localize "📸 Store撮影 ▾" "📸 Store Shots ▾"
+    member _.DevLoadDemoHeader = localize "📝 サンプルデータを表示" "📝 Load sample data"
+    member _.DevRestoreRealHeader = localize "↩ 元の表示に戻す" "↩ Restore live view"
+    member _.DevCaptureCurrentHeader = localize "📸 この画面をPNG保存（DEBUG非表示）" "📸 Save current window PNG (clean UI)"
+    member _.DevCaptureAllLanguagesHeader = localize "🌐 全11言語を一括PNG保存" "🌐 Batch-save PNGs for all 11 languages"
+    member _.DevOpenFolderHeader = localize "📁 スクリーンショット保存フォルダを開く" "📁 Open screenshots folder"
+
+    member _.FormatDevShotSaved(path: string) =
+        format "スクリーンショットを保存しました: {0}" "Saved screenshot: {0}" [| box path |]
+
+    member _.FormatDevShotAllSaved(count: int, dir: string) =
+        format "全{0}言語のスクリーンショットを保存しました: {1}" "Saved screenshots for all {0} languages to: {1}" [| box count; box dir |]
+
+    member this.SetDevControlsTemporarilyHidden(hidden: bool) =
+        if devControlsHiddenForCapture <> hidden then
+            devControlsHiddenForCapture <- hidden
+            this.OnPropertyChanged(nameof this.ShowDevControls)
+
+    member this.SetUiLanguageForCapture(code: string) =
+        this.ApplyLanguage(code, false)
+
+    member this.ShowDevScreenshotStatus(message: string) =
+        this.ShowStatus(message)
+
+    member this.ShowDevScreenshotError(message: string) =
+        this.ShowErrorStatus(message)
+
+    member this.LoadDemoDataForScreenshots() =
+        if not isDemoModeActive then
+            demoSavedAutoRefresh <- timer.IsEnabled
+            isDemoModeActive <- true
+            this.OnPropertyChanged(nameof this.IsDemoModeActive)
+        timer.Stop()
+        stopLogFollow()
+        stopComposeLogFollow()
+        this.SetConnectionDetails("")
+        this.SetDockerDesktopState("running")
+
+        let bundle = DevSampleDataProvider.createSamples ()
+        updatingContainerList <- true
+        try
+            containers.Clear()
+            for c in bundle.Containers do
+                c.LanguageCode <- languageCode
+                c.UpdateResources(bundle.Stats |> List.tryFind (fun s -> s.Container = c.Name))
+                containers.Add(c)
+        finally
+            updatingContainerList <- false
+
+        updatingImageList <- true
+        try
+            images.Clear()
+            for img in bundle.Images do images.Add(img)
+        finally
+            updatingImageList <- false
+
+        stats.Clear()
+        for s in bundle.Stats do
+            s.LanguageCode <- languageCode
+            stats.Add(s)
+
+        updatingVolumeList <- true
+        try
+            volumes.Clear()
+            for snap in bundle.Volumes do
+                let v = VolumeInfo(snap)
+                v.LanguageCode <- languageCode
+                volumes.Add(v)
+        finally
+            updatingVolumeList <- false
+        this.ApplyVolumeFilters()
+
+        this.NotifyProperty(nameof this.VolumeSummaryText)
+        this.NotifyProperty(nameof this.UnusedVolumeSummaryText)
+        this.NotifyProperty(nameof this.HasVolumes)
+        this.NotifyProperty(nameof this.HasNoFilteredVolumes)
+
+        latestHostResources <- Some bundle.HostResources
+        this.RecomputeAssistantReport(false)
+
+        if containers.Count > 0 then
+            this.SelectedContainer <- containers.[0]
+            this.ShowLogs(bundle.SampleLogText)
+        else
+            this.SelectedContainer <- null
+        this.ShowStatus(localize "サンプルデータを表示中です（読み取り専用デモ）" "Showing sample data (read-only demo)")
+
+    member this.RestoreFromDemoData() =
+        if isDemoModeActive then
+            isDemoModeActive <- false
+            this.OnPropertyChanged(nameof this.IsDemoModeActive)
+            if demoSavedAutoRefresh && autoRefresh then
+                timer.Start()
+            this.ShowStatus(localize "元の実データ表示に戻しました" "Restored live view")
+            if defaultArg startAutomatically true then
+                refreshDashboard true |> Async.StartImmediate
+
     interface IDisposable with
-        /// <summary>自動更新タイマー・ログ追尾・スマホサーバーを停止・解放する。</summary>
+        /// <summary>自動更新タイマー・ログ追尾・スマホサーバー・TTS サービスを停止・解放する。</summary>
         member _.Dispose() =
             timer.Stop()
             stopLogFollow()
             stopComposeLogFollow()
             cancelComposeLogFetch()
             (mobileServer :> IDisposable).Dispose()
+            (speechService :> IDisposable).Dispose()

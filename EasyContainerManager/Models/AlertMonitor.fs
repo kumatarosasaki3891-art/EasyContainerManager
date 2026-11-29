@@ -24,6 +24,9 @@ type AlertCategory =
     | VolumeThresholdExceeded
     | HighResourceUsage
     | ComposeAnomaly
+    | HostDiskPressure
+    | HostMemoryPressure
+    | ContainerLogBloat
 
 /// <summary>定期更新ごとのコンテナ異常差分判定に使用する軽量スナップショット。</summary>
 type ContainerMonitorSnapshot = {
@@ -211,6 +214,58 @@ module AlertMonitor =
 
         (events |> Seq.toList), nextLevels
 
+    /// <summary>アシスタント診断結果からディスク・メモリ・ログ肥大化のレベル上昇時のみアラートを生成する。</summary>
+    let detectAssistantAlerts
+        (previousLevels: Map<string, int>)
+        (report: AssistantReport)
+        (occurredAtUtc: DateTimeOffset)
+        : AlertEventEntry list * Map<string, int> =
+        let ts = occurredAtUtc.ToUniversalTime().ToString("o")
+        let events = ResizeArray<AlertEventEntry>()
+        let nextLevels =
+            Map.ofList [
+                "assistant:disk", max 0 report.DiskLevel
+                "assistant:memory", max 0 report.MemoryLevel
+                "assistant:logs", max 0 report.LogLevel
+            ]
+
+        let checkLevel key category titleKey targetName level message =
+            let prev = Map.tryFind key previousLevels |> Option.defaultValue 0
+            if level > prev && level >= 1 then
+                let sev = if level >= 2 then AlertSeverity.Danger else AlertSeverity.Warning
+                events.Add({
+                    Id = 0L
+                    OccurredAt = ts
+                    Severity = sev
+                    Category = category
+                    TargetId = key
+                    TargetName = targetName
+                    TitleKey = titleKey
+                    Message = message
+                })
+
+        match report.Disk with
+        | Some d ->
+            let msg = sprintf "%s %.1f%% (%s free)" d.MountPoint d.UsedPercent (VolumeParser.formatByteSize d.AvailableBytes)
+            checkLevel "assistant:disk" AlertCategory.HostDiskPressure "ディスク容量逼迫" d.MountPoint report.DiskLevel msg
+        | None -> ()
+
+        match report.Memory with
+        | Some m ->
+            let msg = sprintf "%.1f%% (%s / %s)" m.UsedPercent (VolumeParser.formatByteSize m.UsedBytes) (VolumeParser.formatByteSize m.TotalBytes)
+            checkLevel "assistant:memory" AlertCategory.HostMemoryPressure "メモリ容量逼迫" "Memory" report.MemoryLevel msg
+        | None -> ()
+
+        if report.LogLevel >= 1 then
+            let logMsg =
+                report.Advices
+                |> List.tryFind (fun a -> a.Id = "log-bloat")
+                |> Option.map (fun a -> a.Summary)
+                |> Option.defaultValue "Container log size threshold exceeded"
+            checkLevel "assistant:logs" AlertCategory.ContainerLogBloat "コンテナログ肥大化" "Logs" report.LogLevel logMsg
+
+        (events |> Seq.toList), nextLevels
+
     /// <summary>サービス診断結果に Danger 所見が含まれる場合のアラートを生成する。</summary>
     let createDiagnosticsDangerAlert
         (containerId: string)
@@ -250,6 +305,9 @@ module AlertMonitor =
         | VolumeThresholdExceeded -> "volume_threshold"
         | HighResourceUsage -> "high_resource"
         | ComposeAnomaly -> "compose_anomaly"
+        | HostDiskPressure -> "host_disk"
+        | HostMemoryPressure -> "host_memory"
+        | ContainerLogBloat -> "log_bloat"
 
     let categoryFromDbString (raw: string) =
         match (trimOrEmpty raw).ToLowerInvariant() with
@@ -259,6 +317,9 @@ module AlertMonitor =
         | "diagnostics_danger" -> DiagnosticsDanger
         | "volume_threshold" -> VolumeThresholdExceeded
         | "high_resource" -> HighResourceUsage
+        | "host_disk" -> HostDiskPressure
+        | "host_memory" -> HostMemoryPressure
+        | "log_bloat" -> ContainerLogBloat
         | _ -> ComposeAnomaly
 
     let severityBadge = function
@@ -277,6 +338,9 @@ module AlertMonitor =
         | VolumeThresholdExceeded -> Localization.translate languageCode "ボリューム容量超過" "Volume threshold exceeded"
         | HighResourceUsage -> Localization.translate languageCode "警告" "Warning"
         | ComposeAnomaly -> Localization.translate languageCode "Compose異常" "Compose warning"
+        | HostDiskPressure -> Localization.translate languageCode "ディスク容量逼迫" "Disk space pressure"
+        | HostMemoryPressure -> Localization.translate languageCode "メモリ容量逼迫" "Memory pressure"
+        | ContainerLogBloat -> Localization.translate languageCode "コンテナログ肥大化" "Container log bloat"
 
     let formatTimestamp (isoTimestamp: string) : string =
         if String.IsNullOrWhiteSpace(isoTimestamp) then ""

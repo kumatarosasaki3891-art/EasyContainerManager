@@ -9,6 +9,8 @@ open EasyContainerManager.Models
 /// <summary>アプリのユーザー設定を保持し、JSON ファイルへの読み書きを行うクラス。</summary>
 [<AllowNullLiteral>]
 type AppSettings() =
+    static let mutable customFilePath: string option = None
+
     /// <summary>定期的な自動更新が有効かどうか。</summary>
     member val AutoRefresh = true with get, set
 
@@ -39,13 +41,21 @@ type AppSettings() =
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", applicationName)
         Path.Combine(directory, "settings.json")
 
-    static member private FilePath = AppSettings.SettingsPath("EasyContainerManager")
+    /// <summary>テスト用などのカスタム設定ファイルパスを取得または設定する。</summary>
+    static member CustomFilePath
+        with get () = customFilePath
+        and set value = customFilePath <- value
+
+    static member private FilePath =
+        match customFilePath with
+        | Some path -> path
+        | None -> AppSettings.SettingsPath("EasyContainerManager")
     static member private LegacyFilePath = AppSettings.SettingsPath("EasyDockerManager")
 
     /// <summary>設定ファイルを読み込み、値を正規化して返す（未作成・失敗時は既定値）。</summary>
     static member Load() =
         try
-            let path = if File.Exists(AppSettings.FilePath) then AppSettings.FilePath else AppSettings.LegacyFilePath
+            let path = if File.Exists(AppSettings.FilePath) || customFilePath.IsSome then AppSettings.FilePath else AppSettings.LegacyFilePath
             if File.Exists(path) then
                 let settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path))
                 if isNull settings then AppSettings()

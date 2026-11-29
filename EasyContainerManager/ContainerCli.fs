@@ -196,7 +196,7 @@ module DockerDesktop =
     /// <summary>候補パスの中から最初に存在する Docker Desktop 実行ファイルを返す。</summary>
     let findExecutable candidates = candidates |> List.tryFind File.Exists
 
-/// <summary>コンテナ inspect 1件分から抽出したメタデータ（ポート・マウント・状態情報）。</summary>
+/// <summary>コンテナ inspect 1件分から抽出したメタデータ（ポート・マウント・状態・ログ設定情報）。</summary>
 type ContainerInspectMeta = {
     Id: string
     Name: string
@@ -206,6 +206,10 @@ type ContainerInspectMeta = {
     OomKilled: bool
     ExitCode: int
     InspectStatus: string
+    LogPath: string
+    LogDriver: string
+    LogMaxSize: string
+    LogMaxFile: string
 }
 
 /// <summary>コンテナ CLI の JSON / NDJSON 出力を解析するモジュール。</summary>
@@ -390,6 +394,14 @@ module ContainerOutput =
             let oomKilled = stateElem |> Option.bind (tryBool [ "OOMKilled" ]) |> Option.defaultValue false
             let exitCode = stateElem |> Option.bind (tryInt [ "ExitCode" ]) |> Option.defaultValue 0
             let inspectStatus = stateElem |> Option.map (valueAny [ "Status" ]) |> Option.defaultValue ""
+            let logPath = valueAny [ "LogPath" ] root
+            let logConfigElem =
+                tryProperty "HostConfig" root
+                |> Option.bind (tryProperty "LogConfig")
+            let logDriver = logConfigElem |> Option.map (valueAny [ "Type"; "Driver" ]) |> Option.defaultValue ""
+            let logOptsElem = logConfigElem |> Option.bind (tryProperty "Config")
+            let logMaxSize = logOptsElem |> Option.map (valueAny [ "max-size" ]) |> Option.defaultValue ""
+            let logMaxFile = logOptsElem |> Option.map (valueAny [ "max-file" ]) |> Option.defaultValue ""
             {
                 Id = id
                 Name = name
@@ -399,6 +411,10 @@ module ContainerOutput =
                 OomKilled = oomKilled
                 ExitCode = exitCode
                 InspectStatus = inspectStatus
+                LogPath = logPath
+                LogDriver = logDriver
+                LogMaxSize = logMaxSize
+                LogMaxFile = logMaxFile
             })
 
     /// <summary>inspect メタデータ一覧からコンテナ ID または名前に一致する要素を検索する。</summary>
@@ -480,6 +496,16 @@ module ContainerCommand =
     /// <summary>SSH 疎通確認（echo OK）用の ProcessStartInfo を生成する。</summary>
     let sshTestStartInfo runtime remote =
         sshTestStartInfoFor (FlatpakHost.isRunningInFlatpak()) runtime remote
+
+    /// <summary>SSH 経由で読み取り専用シェルコマンド（sh -c）を実行する ProcessStartInfo を生成する。</summary>
+    let sshShellStartInfoFor (inFlatpak: bool) runtime remote (shellScript: string) =
+        let info = startInfoFor inFlatpak runtime (Some remote) None []
+        info.ArgumentList.[info.ArgumentList.Count - 1] <- "sh -c " + quoteShell shellScript
+        info
+
+    /// <summary>SSH 経由で読み取り専用シェルコマンドを実行する ProcessStartInfo を生成する。</summary>
+    let sshShellStartInfo runtime remote (shellScript: string) =
+        sshShellStartInfoFor (FlatpakHost.isRunningInFlatpak()) runtime remote shellScript
 
     /// <summary>コンテナ内で bash が利用可能か調べるコマンド引数を返す。</summary>
     let containerBashCheckArguments containerId = [ "exec"; containerId; "bash"; "-c"; "exit" ]
@@ -780,7 +806,11 @@ type ContainerCli(?connection: SshConnection, ?runtime: ContainerRuntime) =
                                 initialRestartCount = meta.RestartCount,
                                 initialOomKilled = meta.OomKilled,
                                 initialExitCode = meta.ExitCode,
-                                initialInspectStatus = meta.InspectStatus)
+                                initialInspectStatus = meta.InspectStatus,
+                                initialLogPath = meta.LogPath,
+                                initialLogDriver = meta.LogDriver,
+                                initialLogMaxSize = meta.LogMaxSize,
+                                initialLogMaxFile = meta.LogMaxFile)
                         | None ->
                             ContainerInfo(id, names, status, image, createdAt))
                 return Ok items
@@ -1071,4 +1101,200 @@ type ContainerCli(?connection: SshConnection, ?runtime: ContainerRuntime) =
                 return Ok snapshots
             with ex ->
                 return Error (sprintf "ボリューム一覧を読み取れませんでした: %s" ex.Message)
+    }
+
+    /// <summary>ホスト／エンジン VM のディスク・メモリ・system df・コンテナログ容量を読み取り専用で収集する。</summary>
+    member _.GetHostResources(containers: ContainerInfo list) : Async<Result<HostResourceSnapshot, string>> = async {
+        let runLocalHostCommand (executable: string) (arguments: string list) (envVars: (string * string) list) (timeoutMs: int) : string option =
+            try
+                let psi = FlatpakHost.createStartInfo inFlatpak executable None envVars arguments
+                use proc = new Process(StartInfo = psi)
+                if proc.Start() then
+                    let outTask = proc.StandardOutput.ReadToEndAsync()
+                    if proc.WaitForExit(timeoutMs) then
+                        let output = outTask.GetAwaiter().GetResult()
+                        if proc.ExitCode = 0 then Some output else None
+                    else
+                        try if not proc.HasExited then proc.Kill(true) with _ -> ()
+                        None
+                else None
+            with _ -> None
+
+        try
+            // 1. engine info（総メモリ・CPU・OS・DockerRootDir・既定ログドライバ）
+            let! infoRes = execute [ "info"; "--format"; jsonFormat ]
+            let engineInfo =
+                match infoRes with
+                | Ok infoOut -> AssistantAdvisor.parseEngineInfoJson infoOut
+                | Error _ ->
+                    {
+                        MemTotalBytes = None
+                        CpuCount = None
+                        OperatingSystem = ""
+                        DockerRootDir = ""
+                        LoggingDriver = ""
+                    }
+
+            // 2. system df サマリー（JSON 優先、失敗時はテキスト出力へフォールバック）
+            let! dfJsonRes = execute [ "system"; "df"; "--format"; jsonFormat ]
+            let! systemDf = async {
+                match dfJsonRes with
+                | Ok dfOut ->
+                    let parsed = AssistantAdvisor.parseSystemDfSummaryJson dfOut
+                    if not (List.isEmpty parsed) then return parsed
+                    else
+                        let! dfTextRes = execute [ "system"; "df" ]
+                        return
+                            match dfTextRes with
+                            | Ok textOut -> AssistantAdvisor.parseSystemDfSummaryText textOut
+                            | Error _ -> []
+                | Error _ ->
+                    let! dfTextRes = execute [ "system"; "df" ]
+                    return
+                        match dfTextRes with
+                        | Ok textOut -> AssistantAdvisor.parseSystemDfSummaryText textOut
+                        | Error _ -> []
+            }
+
+            let logPaths =
+                containers
+                |> List.choose (fun c ->
+                    if String.IsNullOrWhiteSpace(c.LogPath) then None
+                    else Some (c.LogPath.Trim()))
+                |> List.distinct
+                |> List.truncate 20
+
+            let mutable sourceKind = ResourceSourceKind.EngineOnly
+            let mutable diskOpt : DiskUsageSnapshot option = None
+            let mutable memoryOpt : MemoryUsageSnapshot option = None
+            let mutable logSizes : Map<string, int64> = Map.empty
+
+            match connection with
+            | Some remote ->
+                sourceKind <- ResourceSourceKind.RemoteSshHost
+                let targetRoot =
+                    if String.IsNullOrWhiteSpace(engineInfo.DockerRootDir) then "/"
+                    else engineInfo.DockerRootDir
+                let logArgs =
+                    if List.isEmpty logPaths then ""
+                    else "stat -c '%s\t%n' " + (logPaths |> List.map ContainerCommand.quoteShell |> String.concat " ") + " 2>/dev/null || true"
+                let script =
+                    "echo '===DF==='; df -Pk " + ContainerCommand.quoteShell targetRoot + " 2>/dev/null || df -Pk / 2>/dev/null || true; "
+                    + "echo '===FREE==='; LC_ALL=C free -b 2>/dev/null || true; "
+                    + "echo '===MEMINFO==='; cat /proc/meminfo 2>/dev/null || true; "
+                    + "echo '===LOGS==='; " + (if String.IsNullOrWhiteSpace(logArgs) then "true" else logArgs)
+                try
+                    let sshInfo = ContainerCommand.sshShellStartInfo runtime remote script
+                    use sshProc = new Process(StartInfo = sshInfo)
+                    sshProc.Start() |> ignore
+                    let stdoutTask = sshProc.StandardOutput.ReadToEndAsync()
+                    let _stderrTask = sshProc.StandardError.ReadToEndAsync()
+                    use timeout = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(10.0))
+                    try
+                        do! sshProc.WaitForExitAsync(timeout.Token) |> Async.AwaitTask
+                        let! outText = stdoutTask |> Async.AwaitTask
+                        let extractSection (marker: string) (nextMarker: string option) =
+                            let startIdx = outText.IndexOf(marker, StringComparison.Ordinal)
+                            if startIdx < 0 then ""
+                            else
+                                let contentStart = startIdx + marker.Length
+                                let endIdx =
+                                    match nextMarker with
+                                    | Some nm ->
+                                        let idx = outText.IndexOf(nm, contentStart, StringComparison.Ordinal)
+                                        if idx >= 0 then idx else outText.Length
+                                    | None -> outText.Length
+                                outText.Substring(contentStart, endIdx - contentStart).Trim()
+
+                        let dfSec = extractSection "===DF===" (Some "===FREE===")
+                        let freeSec = extractSection "===FREE===" (Some "===MEMINFO===")
+                        let memInfoSec = extractSection "===MEMINFO===" (Some "===LOGS===")
+                        let logsSec = extractSection "===LOGS===" None
+
+                        diskOpt <- AssistantAdvisor.parseDfPk dfSec
+                        memoryOpt <-
+                            AssistantAdvisor.parseFreeBytes freeSec
+                            |> Option.orElseWith (fun () -> AssistantAdvisor.parseProcMemInfo memInfoSec)
+                        logSizes <- AssistantAdvisor.parseStatSizes logsSec
+                    with :? OperationCanceledException ->
+                        try if not sshProc.HasExited then sshProc.Kill(true) with _ -> ()
+                with _ -> ()
+            | None when not (OperatingSystem.IsWindows()) ->
+                sourceKind <- ResourceSourceKind.LinuxHost
+                let targetRoot =
+                    if String.IsNullOrWhiteSpace(engineInfo.DockerRootDir) then "/"
+                    else engineInfo.DockerRootDir
+                diskOpt <-
+                    runLocalHostCommand "df" [ "-Pk"; targetRoot ] [] 3000
+                    |> Option.bind AssistantAdvisor.parseDfPk
+                    |> Option.orElseWith (fun () ->
+                        runLocalHostCommand "df" [ "-Pk"; "/" ] [] 3000
+                        |> Option.bind AssistantAdvisor.parseDfPk)
+                memoryOpt <-
+                    runLocalHostCommand "free" [ "-b" ] [ ("LC_ALL", "C") ] 3000
+                    |> Option.bind AssistantAdvisor.parseFreeBytes
+                    |> Option.orElseWith (fun () ->
+                        runLocalHostCommand "cat" [ "/proc/meminfo" ] [] 3000
+                        |> Option.bind AssistantAdvisor.parseProcMemInfo)
+                if not (List.isEmpty logPaths) then
+                    let statArgs = [ "-c"; "%s\t%n" ] @ logPaths
+                    match runLocalHostCommand "stat" statArgs [] 3000 with
+                    | Some statOut -> logSizes <- AssistantAdvisor.parseStatSizes statOut
+                    | None -> ()
+            | None ->
+                sourceKind <- ResourceSourceKind.WindowsHostAndVm
+                try
+                    let profileDir = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+                    let rootPath = Path.GetPathRoot(if String.IsNullOrWhiteSpace(profileDir) then Environment.CurrentDirectory else profileDir)
+                    if not (String.IsNullOrWhiteSpace(rootPath)) then
+                        let di = DriveInfo(rootPath)
+                        if di.IsReady && di.TotalSize > 0L then
+                            let total = di.TotalSize
+                            let avail = max 0L di.AvailableFreeSpace
+                            let used = max 0L (total - avail)
+                            let pct = Math.Clamp(float used / float total * 100.0, 0.0, 100.0)
+                            diskOpt <- Some {
+                                MountPoint = di.Name
+                                TotalBytes = total
+                                UsedBytes = used
+                                AvailableBytes = avail
+                                UsedPercent = pct
+                                IsHostReferenceOnly = true
+                            }
+                with _ -> ()
+
+            let logStats =
+                containers
+                |> List.map (fun c ->
+                    let effectiveDriver =
+                        if not (String.IsNullOrWhiteSpace(c.LogDriver)) then c.LogDriver
+                        else engineInfo.LoggingDriver
+                    let pathTrimmed = if isNull c.LogPath then "" else c.LogPath.Trim()
+                    let sizeOpt =
+                        if String.IsNullOrWhiteSpace(pathTrimmed) then None
+                        else Map.tryFind pathTrimmed logSizes
+                    {
+                        ContainerId = c.Id
+                        ContainerName = c.Name
+                        LogDriver = effectiveDriver
+                        LogPath = pathTrimmed
+                        LogMaxSize = c.LogMaxSize
+                        LogMaxFile = c.LogMaxFile
+                        LogSizeBytes = sizeOpt
+                    })
+
+            return Ok {
+                CollectedAtUtc = DateTimeOffset.UtcNow.ToString("o")
+                SourceKind = sourceKind
+                EngineOs = engineInfo.OperatingSystem
+                DockerRootDir = engineInfo.DockerRootDir
+                EngineCpuCount = engineInfo.CpuCount
+                EngineMemTotalBytes = engineInfo.MemTotalBytes
+                Disk = diskOpt
+                Memory = memoryOpt
+                SystemDf = systemDf
+                ContainerLogs = logStats
+            }
+        with ex ->
+            return Error (sprintf "ホストリソース情報を取得できませんでした: %s" ex.Message)
     }

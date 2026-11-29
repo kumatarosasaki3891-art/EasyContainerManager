@@ -32,6 +32,7 @@
         <vm:MainViewModel />
     </Design.DataContext>
 
+    <Border x:Name="CaptureRoot" Background="{DynamicResource SystemRegionBrush}">
     <Grid>
         <Grid RowDefinitions="Auto,*" Margin="24" RowSpacing="16">
         <Grid Grid.Row="0" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
@@ -87,6 +88,24 @@
                                      ToolTip.Tip="{Binding AppUpdateAvailableText}" />
                         </Grid>
                     </Button>
+                    <Button x:Name="DevShotMenuBtn"
+                            Content="{Binding DevShotButtonText}"
+                            IsVisible="{Binding ShowDevControls}"
+                            Padding="9,4" FontSize="11.5"
+                            BorderBrush="#A13125" Foreground="#A13125"
+                            VerticalAlignment="Center">
+                        <Button.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuItem x:Name="DevLoadDemoItem" Header="{Binding DevLoadDemoHeader}" />
+                                <MenuItem x:Name="DevRestoreRealItem" Header="{Binding DevRestoreRealHeader}" IsEnabled="{Binding IsDemoModeActive}" />
+                                <Separator />
+                                <MenuItem x:Name="DevCaptureCurrentItem" Header="{Binding DevCaptureCurrentHeader}" />
+                                <MenuItem x:Name="DevCaptureAllLanguagesItem" Header="{Binding DevCaptureAllLanguagesHeader}" />
+                                <Separator />
+                                <MenuItem x:Name="DevOpenFolderItem" Header="{Binding DevOpenFolderHeader}" />
+                            </MenuFlyout>
+                        </Button.Flyout>
+                    </Button>
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="16">
@@ -127,13 +146,16 @@
                     BorderBrush="{Binding ActiveAlertBannerBrush}" BorderThickness="1.5"
                     Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
                     CornerRadius="6" Padding="10,6">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" VerticalAlignment="Center">
+                <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8" VerticalAlignment="Center">
                     <TextBlock Grid.Column="0" Text="{Binding ActiveAlertBannerSeverityBadge}" FontSize="15" VerticalAlignment="Center" />
                     <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                         <TextBlock Text="{Binding ActiveAlertBannerTitle}" FontSize="12" FontWeight="Bold" Foreground="{Binding ActiveAlertBannerBrush}" TextWrapping="Wrap" />
                         <TextBlock Text="{Binding ActiveAlertBannerMessage}" FontSize="12" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button x:Name="DismissAlertBannerButton" Grid.Column="2" Content="✕" Width="28" Height="28" Padding="0"
+                    <Button x:Name="SpeakAlertBannerButton" Grid.Column="2" Content="{Binding AlertBannerSpeakButtonLabel}"
+                            Width="30" Height="28" Padding="0"
+                            ToolTip.Tip="{Binding SpeakFaqButtonLabel}" VerticalAlignment="Center" />
+                    <Button x:Name="DismissAlertBannerButton" Grid.Column="3" Content="✕" Width="28" Height="28" Padding="0"
                             ToolTip.Tip="{Binding ActiveAlertBannerDismissTooltip}" VerticalAlignment="Center" />
                 </Grid>
             </Border>
@@ -573,6 +595,162 @@
                     </Grid>
                 </Grid>
             </TabItem>
+            <TabItem Header="{Binding TabAssistantLabel}">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="10" Margin="8">
+                    <!-- ヘッダーバー -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding AssistantOverallBadge}" FontSize="18" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AssistantOverallTitle}" FontSize="16" FontWeight="Bold"
+                                           Foreground="{Binding AssistantOverallBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="{Binding AssistantSourceLabel}" FontSize="11.5" Foreground="Gray"
+                                           VerticalAlignment="Center" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+                        <Border Grid.Column="1" Background="{DynamicResource SystemControlBackgroundChromeLowBrush}"
+                                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                BorderThickness="1" CornerRadius="4" Padding="8,3" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding AssistantReadOnlyNotice}" FontSize="11" Foreground="Gray" />
+                        </Border>
+                        <Button x:Name="SpeakAssistantButton" Grid.Column="2"
+                                Content="{Binding AssistantSpeakButtonLabel}"
+                                IsEnabled="{Binding HasAssistantReport}" Padding="10,5" VerticalAlignment="Center" />
+                        <Button x:Name="RefreshAssistantButton" Grid.Column="3"
+                                Content="{Binding AssistantReanalyzeLabel}"
+                                IsEnabled="{Binding !IsRefreshingAssistant}" Padding="10,5" VerticalAlignment="Center" />
+                    </Grid>
+
+                    <!-- 3列サマリーカード（ディスク / メモリ / 増設余裕目安） -->
+                    <Grid Grid.Row="1" ColumnDefinitions="*,*,*" ColumnSpacing="10" IsVisible="{Binding HasAssistantReport}">
+                        <Border Grid.Column="0" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding AssistantDiskTitle}" FontSize="12" Foreground="Gray" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding AssistantDiskPercentText}" FontSize="20" FontWeight="Bold"
+                                           Foreground="{Binding AssistantDiskBrush}" />
+                                <TextBlock Text="{Binding AssistantDiskDetailText}" FontSize="11.5" Foreground="Gray" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="1" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding AssistantMemoryTitle}" FontSize="12" Foreground="Gray" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding AssistantMemoryPercentText}" FontSize="20" FontWeight="Bold"
+                                           Foreground="{Binding AssistantMemoryBrush}" />
+                                <TextBlock Text="{Binding AssistantMemoryDetailText}" FontSize="11.5" Foreground="Gray" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Grid.Column="2" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="12,10">
+                            <StackPanel Spacing="4">
+                                <TextBlock Text="{Binding AssistantHeadroomTitle}" FontSize="12" Foreground="Gray" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding AssistantHeadroomValueText}" FontSize="18" FontWeight="Bold" />
+                                <TextBlock Text="{Binding AssistantHeadroomDetailText}" FontSize="11.5" Foreground="Gray" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding AssistantHeadroomDisclaimer}" FontSize="10.5" Foreground="Gray" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+
+                    <!-- メイン領域（未取得メッセージ または アドバイス + 容量消費箇所） -->
+                    <Grid Grid.Row="2">
+                        <Border IsVisible="{Binding !HasAssistantReport}"
+                                Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                BorderThickness="1" CornerRadius="6" Padding="16" VerticalAlignment="Top">
+                            <TextBlock Text="{Binding AssistantEmptyText}" Foreground="Gray" TextWrapping="Wrap" />
+                        </Border>
+
+                        <Grid IsVisible="{Binding HasAssistantReport}" ColumnDefinitions="3*,Auto,2*" ColumnSpacing="6">
+                            <!-- 左：アドバイス・改善提案 -->
+                            <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="6" MinWidth="260">
+                                <TextBlock Grid.Row="0" Text="{Binding AssistantAdviceHeader}" FontSize="15" FontWeight="SemiBold" />
+                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                    <ItemsControl ItemsSource="{Binding AssistantAdviceItems}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="model:AssistantAdviceDisplayItem">
+                                                <Border Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                                        BorderBrush="{Binding SeverityBrush}" BorderThickness="1"
+                                                        CornerRadius="6" Padding="12,10" Margin="0,0,0,8">
+                                                    <StackPanel Spacing="6">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                            <TextBlock Grid.Column="0" Text="{Binding SeverityBadge}" FontSize="14" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1" Text="{Binding Title}" FontWeight="Bold" FontSize="13.5"
+                                                                       TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="2" Text="{Binding SeverityText}" FontSize="11" FontWeight="SemiBold"
+                                                                       Foreground="{Binding SeverityBrush}" VerticalAlignment="Center" />
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Summary}" FontSize="12.5" TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
+                                                                   FontSize="11.5" Foreground="Gray" TextWrapping="Wrap" />
+                                                        <StackPanel Spacing="4" IsVisible="{Binding HasSnippet}">
+                                                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                                <TextBlock Grid.Column="0" Text="{Binding SnippetTitle}" FontSize="11.5"
+                                                                           FontWeight="SemiBold" Foreground="Gray" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="1" Content="{Binding CopySnippetLabel}"
+                                                                        Tag="{Binding ConfigSnippet}" Click="OnCopyAdviceSnippetClick"
+                                                                        FontSize="11" Padding="8,3" />
+                                                            </Grid>
+                                                            <TextBox Text="{Binding ConfigSnippet, Mode=OneWay}" IsReadOnly="True"
+                                                                     AcceptsReturn="True" TextWrapping="NoWrap"
+                                                                     FontFamily="Cascadia Code,Consolas,monospace" FontSize="11"
+                                                                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+                                                        </StackPanel>
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                            </Grid>
+
+                            <GridSplitter Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                                          Width="6" VerticalAlignment="Stretch" Background="Transparent" />
+
+                            <!-- 右：容量を消費している場所 -->
+                            <Grid Grid.Column="2" RowDefinitions="Auto,*" RowSpacing="6" MinWidth="200">
+                                <TextBlock Grid.Row="0" Text="{Binding AssistantSpaceHeader}" FontSize="15" FontWeight="SemiBold" />
+                                <Border Grid.Row="1" Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                                        BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                        BorderThickness="1" CornerRadius="6" Padding="10,8">
+                                    <Grid>
+                                        <TextBlock Text="{Binding AssistantSpaceEmptyText}" IsVisible="{Binding HasNoAssistantSpaceConsumers}"
+                                                   Foreground="Gray" FontSize="12" VerticalAlignment="Top" />
+                                        <ScrollViewer IsVisible="{Binding HasAssistantSpaceConsumers}" VerticalScrollBarVisibility="Auto">
+                                            <ItemsControl ItemsSource="{Binding AssistantSpaceConsumers}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="model:SpaceConsumerDisplayItem">
+                                                        <Border BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                                                                BorderThickness="0,0,0,1" Padding="0,6">
+                                                            <StackPanel Spacing="2">
+                                                                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                                                               FontSize="12.5" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
+                                                                    <TextBlock Grid.Column="1" Text="{Binding SizeText}" FontWeight="Bold" FontSize="12.5" />
+                                                                </Grid>
+                                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                    <TextBlock Text="{Binding CategoryLabel}" FontSize="11" Foreground="Gray" />
+                                                                    <TextBlock Text="{Binding ReclaimableText}" IsVisible="{Binding HasReclaimable}"
+                                                                               FontSize="11" Foreground="DarkGoldenrod" FontWeight="SemiBold" />
+                                                                </StackPanel>
+                                                                <TextBlock Text="{Binding DetailText}" IsVisible="{Binding HasDetail}"
+                                                                           FontSize="11" Foreground="Gray" TextWrapping="Wrap" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                    </Grid>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </TabItem>
             <TabItem Header="{Binding SshLabel}">
                 <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12" Margin="8">
                     <Grid ColumnDefinitions="*,*,100" ColumnSpacing="8">
@@ -997,7 +1175,11 @@
                                             <Expander.Header>
                                                 <TextBlock Text="{Binding HeaderText}" FontWeight="SemiBold" TextWrapping="Wrap" />
                                             </Expander.Header>
-                                            <TextBlock Text="{Binding Answer}" FontSize="13" TextWrapping="Wrap" Margin="4,4" />
+                                            <StackPanel Spacing="6" Margin="4,4">
+                                                <TextBlock Text="{Binding Answer}" FontSize="13" TextWrapping="Wrap" />
+                                                <Button Content="🔊" Tag="{Binding}" Click="OnSpeakFaqClick"
+                                                        HorizontalAlignment="Left" FontSize="12" Padding="10,3" />
+                                            </StackPanel>
                                         </Expander>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
@@ -1088,5 +1270,6 @@
             </Border>
         </Grid>
     </Grid>
+    </Border>
 
 </Window>

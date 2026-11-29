@@ -2,6 +2,7 @@ namespace EasyContainerManager
 
 open System
 open Avalonia
+open EasyContainerManager.Services
 
 /// <summary>アプリケーションのエントリーポイントを提供するモジュール。</summary>
 module Program =
@@ -21,4 +22,5 @@ module Program =
     /// <summary>デスクトップライフタイムでアプリケーションを起動する。</summary>
     [<EntryPoint; STAThread>]
     let main argv =
+        DevToolsConfig.parseCliArgs argv Environment.GetEnvironmentVariable
         buildAvaloniaApp().StartWithClassicDesktopLifetime(argv)
