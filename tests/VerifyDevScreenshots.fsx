@@ -148,6 +148,53 @@ try
     vm.RestoreFromDemoData()
     check "RestoreFromDemoData exits demo mode cleanly" (not vm.IsDemoModeActive)
 
+    // 6. Non-overwriting batch numbering & unique filename resolution
+    let shotTempDir = Path.Combine(Path.GetTempPath(), sprintf "ecm_shot_numbering_%s" (Guid.NewGuid().ToString("N")))
+    try
+        check "Non-existent directory starts batch numbering at 1" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 1
+            && DevToolsConfig.formatBatchFileName 1 "ja" = "store_01_ja.png")
+
+        Directory.CreateDirectory(shotTempDir) |> ignore
+        check "Empty directory starts batch numbering at 1" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 1)
+
+        // Timestamped single-shot file should NOT bump batch index
+        File.WriteAllBytes(Path.Combine(shotTempDir, "store_ja_20261130_071500.png"), [| 1uy |])
+        check "Single-shot timestamped file does not advance batch index" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 1)
+
+        // Legacy unnumbered batch file -> next batch starts at 02 (does not overwrite store_ja.png)
+        File.WriteAllBytes(Path.Combine(shotTempDir, "store_ja.png"), [| 1uy |])
+        check "Legacy store_ja.png causes next batch to use 02 (store_02_ja.png)" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 2
+            && DevToolsConfig.formatBatchFileName 2 "ja" = "store_02_ja.png")
+
+        // Numbered batch file -> increments beyond highest batch number
+        File.WriteAllBytes(Path.Combine(shotTempDir, "store_02_en.png"), [| 1uy |])
+        check "Existing store_02_en.png advances next batch to 03" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 3
+            && DevToolsConfig.formatBatchFileName 3 "ja" = "store_03_ja.png")
+
+        File.WriteAllBytes(Path.Combine(shotTempDir, "store_09_zh-CN.png"), [| 1uy |])
+        check "Existing store_09_zh-CN.png advances next batch to 10" (
+            DevToolsConfig.resolveNextBatchIndex shotTempDir slugs = 10
+            && DevToolsConfig.formatBatchFileName 10 "zh-CN" = "store_10_zh-CN.png")
+
+        // ensureUniqueFilePath collision guard
+        let uniqueBase = Path.Combine(shotTempDir, "store_ja_20261130_071501.png")
+        let u1 = DevToolsConfig.ensureUniqueFilePath uniqueBase
+        File.WriteAllBytes(u1, [| 1uy |])
+        let u2 = DevToolsConfig.ensureUniqueFilePath uniqueBase
+        File.WriteAllBytes(u2, [| 1uy |])
+        let u3 = DevToolsConfig.ensureUniqueFilePath uniqueBase
+        check "ensureUniqueFilePath appends _02, _03 on collisions" (
+            u1 = uniqueBase
+            && Path.GetFileName(u2) = "store_ja_20261130_071501_02.png"
+            && Path.GetFileName(u3) = "store_ja_20261130_071501_03.png")
+    finally
+        try if Directory.Exists(shotTempDir) then Directory.Delete(shotTempDir, true) with _ -> ()
+
     printfn "\nALL %d DEV SCREENSHOT CHECKS PASSED!" checks
 finally
     ComposeRepository.CustomDatabasePath <- None

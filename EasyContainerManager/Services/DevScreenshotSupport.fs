@@ -78,6 +78,54 @@ module DevToolsConfig =
         | _ when String.IsNullOrWhiteSpace(raw) -> "en"
         | other -> other
 
+    /// <summary>既存の store_*.png を走査し、上書きしない次の連番インデックス（1 始まり）を返す。</summary>
+    let resolveNextBatchIndex (dir: string) (slugs: string seq) : int =
+        let slugSet =
+            System.Collections.Generic.HashSet<string>(
+                slugs
+                |> Seq.choose (fun s ->
+                    if String.IsNullOrWhiteSpace(s) then None
+                    else Some(s.Trim())),
+                StringComparer.OrdinalIgnoreCase)
+        if String.IsNullOrWhiteSpace(dir) || not (Directory.Exists(dir)) || slugSet.Count = 0 then
+            1
+        else
+            let mutable maxIndex = 0
+            for path in Directory.EnumerateFiles(dir, "store_*.png") do
+                let stem = Path.GetFileNameWithoutExtension(path)
+                if stem.StartsWith("store_", StringComparison.OrdinalIgnoreCase) then
+                    let rest = stem.Substring(6)
+                    if slugSet.Contains(rest) then
+                        maxIndex <- max maxIndex 1
+                    else
+                        let sepIdx = rest.IndexOf('_')
+                        if sepIdx > 0 then
+                            let numPart = rest.Substring(0, sepIdx)
+                            let slugPart = rest.Substring(sepIdx + 1)
+                            if numPart |> Seq.forall Char.IsDigit then
+                                match Int32.TryParse(numPart) with
+                                | true, n when n > 0 && slugSet.Contains(slugPart) ->
+                                    maxIndex <- max maxIndex n
+                                | _ -> ()
+            maxIndex + 1
+
+    /// <summary>連番付きの Store スクリーンショットファイル名（store_01_ja.png 等）を生成する。</summary>
+    let formatBatchFileName (batchIndex: int) (slug: string) : string =
+        sprintf "store_%02d_%s.png" (max 1 batchIndex) slug
+
+    /// <summary>既存ファイルと重複しない保存パス（重複時は _02, _03... 付与）を返す。</summary>
+    let ensureUniqueFilePath (filePath: string) : string =
+        if not (File.Exists(filePath)) then
+            filePath
+        else
+            let dir = Path.GetDirectoryName(filePath) |> Option.ofObj |> Option.defaultValue ""
+            let stem = Path.GetFileNameWithoutExtension(filePath)
+            let ext = Path.GetExtension(filePath)
+            let rec findNext n =
+                let candidate = Path.Combine(dir, sprintf "%s_%02d%s" stem n ext)
+                if File.Exists(candidate) then findNext (n + 1) else candidate
+            findNext 2
+
 /// <summary>Store スクリーンショット撮影用のインメモリ・サンプルデータ一式。</summary>
 type DevSampleBundle = {
     Containers: ContainerInfo list

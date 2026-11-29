@@ -57,7 +57,7 @@ type MainWindow () as this =
                     let dir = this.ScreenshotsDir()
                     let slug = DevToolsConfig.shortLangSlug viewModel.CurrentLanguageCode
                     let ts = DateTime.Now.ToString("yyyyMMdd_HHmmss")
-                    let path = Path.Combine(dir, $"store_{slug}_{ts}.png")
+                    let path = DevToolsConfig.ensureUniqueFilePath (Path.Combine(dir, $"store_{slug}_{ts}.png"))
                     do! this.CaptureCleanWindowToPngAsync viewModel path
                     viewModel.ShowDevScreenshotStatus(viewModel.FormatDevShotSaved(path))
                 with ex ->
@@ -281,13 +281,17 @@ type MainWindow () as this =
                             vm.LoadDemoDataForScreenshots()
                             this.UpdateLayout())
 
+                    let slugs = Localization.languages |> Array.map (fun (code, _) -> DevToolsConfig.shortLangSlug code)
+                    let batchIndex = DevToolsConfig.resolveNextBatchIndex dir slugs
+
                     for (code, _) in Localization.languages do
                         do! Dispatcher.UIThread.InvokeAsync(fun () ->
                             vm.SetUiLanguageForCapture(code)
                             this.UpdateLayout())
                         do! Task.Delay(140)
                         let slug = DevToolsConfig.shortLangSlug code
-                        let outPath = Path.Combine(dir, $"store_{slug}.png")
+                        let fileName = DevToolsConfig.formatBatchFileName batchIndex slug
+                        let outPath = DevToolsConfig.ensureUniqueFilePath (Path.Combine(dir, fileName))
                         do! this.CaptureCleanWindowToPngAsync vm outPath
 
                     do! Dispatcher.UIThread.InvokeAsync(fun () ->
