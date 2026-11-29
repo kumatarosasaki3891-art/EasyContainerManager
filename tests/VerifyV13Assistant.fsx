@@ -102,6 +102,33 @@ try
         "コンテナログ肥大化"
         "ビルドキャッシュ"
         "音声読み上げエンジンが見つかりません（Linux では speech-dispatcher または espeak-ng が必要です）。"
+        "{0} の使用率が {1:0.#}%（空き {2} / 全体 {3}）に達しています。"
+        "不要なイメージ・ビルドキャッシュ・未使用ボリュームの整理、またはストレージの増設をご検討ください。（※Windows のドライブ参考値です）"
+        "不要なイメージ・ビルドキャッシュ・未使用ボリュームの整理、またはストレージの増設をご検討ください。"
+        "メモリ使用率が {0:0.#}%（使用 {1} / 合計 {2}）です。"
+        "コンテナごとのメモリ上限設定の見直しや、Docker Desktop / VM への割り当てメモリ増設をご検討ください。"
+        "メモリ消費の大きいコンテナの見直しや、物理メモリ・スワップの増設をご検討ください。"
+        "現在の空きメモリ（安全余裕 20% 除外後 {0}）から、同規模コンテナをあと約 {1} 台追加できる目安です。"
+        "件数: {0}（稼働: {1}）"
+        "再利用可能領域（system df）: {0}"
+        "未使用ボリューム: {0}件 ({1})"
+        "読み取り専用のため自動削除は行いません。ボリュームやイメージタブで不要データを確認した上で整理をご検討ください。"
+        "大きなログファイル: {0}"
+        "ログローテーション（max-size / max-file）が未設定です。以下の設定例を daemon.json または compose.yaml に追加することを推奨します（本アプリが設定ファイルを自動編集することはありません）。"
+        "ローテーション設定は有効ですがログ容量が大きくなっています。ログ出力レベルや max-size / max-file の見直しをご検討ください。"
+        "json-file で max-size 未設定: {0}{1}"
+        "長時間稼働するとログが際限なく増える可能性があります。daemon.json または compose.yaml で max-size / max-file を設定すると安全です（自動変更は行いません）。"
+        "Windows ではコンテナ実体が VM 内で動作するため、ホスト側のドライブ容量とエンジンの総メモリ・system df を組み合わせて表示しています。"
+        "正確な Linux ホスト値が必要な場合は、SSH 接続先として Linux サーバーを登録して確認できます。"
+        "ディスク・メモリ・コンテナログに緊急の逼迫は見られません。"
+        "定期更新ごとに状態を再確認します。"
+        "リソースが危険水準に達しています。"
+        "リソースに注意が必要です。"
+        "コンテナ環境は概ね安定しています。"
+        "ディスク使用率は {0:0.#} パーセント、空き容量は {1} です。"
+        "メモリ使用率は {0:0.#} パーセント、空きメモリは {1} です。"
+        "現在の平均使用メモリから、あと約 {0} 台のコンテナを追加できる目安です。"
+        "この言語（{0}）の OS 音声パックが未導入のため既定の音声で読み上げました（OS の音声設定から追加できます）。"
     ]
     for key in requiredKeys do
         check (sprintf "Localization has all 11 translations for %s" key) (Localization.hasAllTranslations key)
@@ -375,6 +402,40 @@ Build Cache     3         0         500MB     500MB"""
         && vm.ActiveSpeechKey = "assistant:summary"
         && spokenLog.Length = 1
         && vm.CurrentAppVersionText.Contains("1.3.0"))
+
+    // 13. Localized Assistant evaluation & SpeechSummary across zh-CN / ko-KR / fr-FR
+    let pressureHost =
+        { healthyHost with
+            Disk = Some { MountPoint = "/"; TotalBytes = 100_000_000_000L; UsedBytes = 95_000_000_000L; AvailableBytes = 5_000_000_000L; UsedPercent = 95.0; IsHostReferenceOnly = false }
+            Memory = Some { TotalBytes = 16_000_000_000L; UsedBytes = 14_400_000_000L; AvailableBytes = 1_600_000_000L; UsedPercent = 90.0; IsEngineVmEstimate = false } }
+    let zhReport = AssistantAdvisor.evaluate "zh-CN" pressureHost statsSample [] []
+    let koReport = AssistantAdvisor.evaluate "ko-KR" pressureHost statsSample [] []
+    let frReport = AssistantAdvisor.evaluate "fr-FR" pressureHost statsSample [] []
+    check "Assistant speech & advices localize cleanly without English fallback in zh-CN / ko-KR / fr-FR" (
+        zhReport.SpeechSummary.Contains("磁盘使用率")
+        && not (zhReport.SpeechSummary.Contains("Disk usage"))
+        && zhReport.SpeechSummary.Contains("。")
+        && koReport.SpeechSummary.Contains("디스크 사용률")
+        && not (koReport.SpeechSummary.Contains("Disk usage"))
+        && not (koReport.SpeechSummary.Contains("Resource usage"))
+        && frReport.SpeechSummary.Contains("L’utilisation du disque")
+        && not (frReport.SpeechSummary.Contains("Disk usage"))
+        && not (frReport.SpeechSummary.Contains("。"))
+        && frReport.Advices |> List.forall (fun a -> not (a.Detail.StartsWith("Consider "))))
+
+    // 14. ToggleSpeakAssistant vs ToggleSpeakFaq language propagation under ko-KR UI
+    vm.ToggleSpeakAssistant() // stop current
+    vm.Language <- (vm.Languages |> Array.find (fun o -> o.Key = "ko-KR"))
+    vm.ToggleSpeakAssistant()
+    let _, assistantSpeakLang, assistantSpeakText = spokenLog.Head
+    vm.ToggleSpeakAssistant() // stop
+    let faqItem = vm.FilteredFaqItems.[0]
+    vm.ToggleSpeakFaq(faqItem)
+    let _, faqSpeakLang, _ = spokenLog.Head
+    check "ToggleSpeakAssistant uses UI language (ko-KR) while ToggleSpeakFaq uses resolved FAQ language (en-US)" (
+        assistantSpeakLang = "ko-KR"
+        && assistantSpeakText.Contains("컨테이너 환경")
+        && faqSpeakLang = "en-US")
 
     printfn "\nALL %d CHECKS PASSED!" checks
 finally

@@ -864,9 +864,15 @@ module AssistantAdvisor =
                     "Based on current container average memory, roughly {0} more containers can be added."
                     [| box h.EstimatedAdditionalContainers |])
         | None -> ()
+        let speechSentenceSep =
+            if languageCode.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
+               || languageCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) then
+                "。"
+            else
+                ". "
         for adv in finalAdvices do
             if adv.Severity = AssistantSeverity.Danger || adv.Severity = AssistantSeverity.Warning then
-                speechParts.Add(sprintf "%s。%s" (Localization.translateKey languageCode adv.TitleKey) adv.Summary)
+                speechParts.Add(sprintf "%s%s%s" (Localization.translateKey languageCode adv.TitleKey) speechSentenceSep adv.Summary)
 
         {
             EvaluatedAtUtc = DateTimeOffset.UtcNow.ToString("o")

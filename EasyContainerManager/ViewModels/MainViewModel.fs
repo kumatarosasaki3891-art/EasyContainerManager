@@ -863,6 +863,12 @@ type MainViewModel(
                 isSpeechActive <- sp
                 activeSpeechKey <- key
                 this.NotifySpeechProperties()))
+        speechService.VoiceFallbackOccurred.Add(fun targetLang ->
+            postOnUI (fun () ->
+                this.ShowStatus(
+                    format "この言語（{0}）の OS 音声パックが未導入のため既定の音声で読み上げました（OS の音声設定から追加できます）。"
+                        "OS speech voice for {0} is not installed; using default voice (you can add voices in OS settings)."
+                        [| box (Localization.displayName targetLang) |])))
         timer.Tick.Add(fun _ -> if not refreshing then refreshDashboard false |> Async.StartImmediate)
         if defaultArg startAutomatically true then
             if autoRefresh then timer.Start()
@@ -3092,11 +3098,11 @@ type MainViewModel(
         | Some r -> List.isEmpty r.SpaceConsumers
         | None -> true
 
-    member private this.ToggleSpeakInternal(key: string, text: string) =
+    member private this.ToggleSpeakInternal(key: string, targetLangCode: string, text: string) =
         let res =
             match speechSpeaker with
             | Some custom ->
-                let r = custom key languageCode text
+                let r = custom key targetLangCode text
                 match r with
                 | Ok started ->
                     isSpeechActive <- started
@@ -3104,7 +3110,7 @@ type MainViewModel(
                     this.NotifySpeechProperties()
                 | Error _ -> ()
                 r
-            | None -> speechService.ToggleSpeak(key, languageCode, text)
+            | None -> speechService.ToggleSpeak(key, targetLangCode, text)
         match res with
         | Ok _ -> ()
         | Error err -> this.ShowErrorStatus(err)
@@ -3114,20 +3120,26 @@ type MainViewModel(
             match assistantReport with
             | Some r when not (String.IsNullOrWhiteSpace(r.SpeechSummary)) -> r.SpeechSummary
             | _ -> this.AssistantEmptyText
-        this.ToggleSpeakInternal("assistant:summary", text)
+        this.ToggleSpeakInternal("assistant:summary", languageCode, text)
 
     member this.ToggleSpeakAlertBanner() =
         match activeAlertBanner with
         | Some a ->
             let title = Localization.translateKey languageCode a.TitleKey
+            let sep =
+                if languageCode.StartsWith("ja", StringComparison.OrdinalIgnoreCase)
+                   || languageCode.StartsWith("zh", StringComparison.OrdinalIgnoreCase) then
+                    "。 "
+                else
+                    ". "
             let text =
-                if String.IsNullOrWhiteSpace(a.TargetName) then sprintf "%s。 %s" title a.Message
-                else sprintf "%s。 %s。 %s" title a.TargetName a.Message
-            this.ToggleSpeakInternal("alert:banner", text)
+                if String.IsNullOrWhiteSpace(a.TargetName) then sprintf "%s%s%s" title sep a.Message
+                else sprintf "%s%s%s%s%s" title sep a.TargetName sep a.Message
+            this.ToggleSpeakInternal("alert:banner", languageCode, text)
         | None -> ()
 
     member this.ToggleSpeakFaq(item: FaqDisplayItem) =
-        this.ToggleSpeakInternal(item.SpeechKey, item.SpeechPayload)
+        this.ToggleSpeakInternal(item.SpeechKey, selectedFaqLangKey, item.SpeechPayload)
 
     member _.StopSpeaking() =
         speechService.Stop()

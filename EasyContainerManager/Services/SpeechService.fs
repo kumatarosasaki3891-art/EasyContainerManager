@@ -55,19 +55,33 @@ $ErrorActionPreference = 'Stop'
 $text = $env:ECM_TTS_TEXT
 $lang = $env:ECM_TTS_LANG
 if ([string]::IsNullOrWhiteSpace($text)) { exit 0 }
-$prefix = ($lang -split '[-_]')[0].ToLowerInvariant()
+$exact = if ($lang) { $lang.Trim().ToLowerInvariant() } else { "" }
+$prefix = ($exact -split '[-_]')[0]
 $spoken = $false
 
-try {
+function Get-WinRtSpeechReady {
     Add-Type -AssemblyName System.Runtime.WindowsRuntime
     [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType = WindowsRuntime] | Out-Null
-    $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    return ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+}
+
+function Find-WinRtVoice($targetExact, $targetPrefix) {
     $voices = [Windows.Media.SpeechSynthesis.SpeechSynthesizer]::AllVoices
-    $matchVoice = $voices | Where-Object { $_.Language.ToLowerInvariant().StartsWith($prefix) } | Select-Object -First 1
-    if ($matchVoice) {
-        $synth = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer
-        $synth.Voice = $matchVoice
-        $op = $synth.SynthesizeTextToStreamAsync($text)
+    $v = if ($targetExact) { $voices | Where-Object { $_.Language.ToLowerInvariant() -eq $targetExact } | Select-Object -First 1 } else { $null }
+    if (-not $v -and $targetPrefix) {
+        $v = $voices | Where-Object {
+            $vl = $_.Language.ToLowerInvariant()
+            $vl -eq $targetPrefix -or $vl.StartsWith($targetPrefix + "-")
+        } | Select-Object -First 1
+    }
+    return $v
+}
+
+function Invoke-WinRtSpeak($asTask, $voice, $t) {
+    $synth = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer
+    try {
+        if ($voice) { $synth.Voice = $voice }
+        $op = $synth.SynthesizeTextToStreamAsync($t)
         $task = $asTask.MakeGenericMethod([Windows.Media.SpeechSynthesis.SpeechSynthesisStream]).Invoke($null, @($op))
         $winStream = $task.GetAwaiter().GetResult()
         $netStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($winStream)
@@ -80,7 +94,37 @@ try {
         $ms.Dispose()
         $netStream.Dispose()
         $winStream.Dispose()
+    } finally {
         $synth.Dispose()
+    }
+}
+
+function Find-SapiVoice($synth, $targetExact, $targetPrefix) {
+    $enabled = $synth.GetInstalledVoices() | Where-Object { $_.Enabled }
+    $v = if ($targetExact) { $enabled | Where-Object { $_.VoiceInfo.Culture.Name.ToLowerInvariant() -eq $targetExact } | Select-Object -First 1 } else { $null }
+    if (-not $v -and $targetPrefix) {
+        $v = $enabled | Where-Object {
+            $cl = $_.VoiceInfo.Culture.Name.ToLowerInvariant()
+            $cl -eq $targetPrefix -or $cl.StartsWith($targetPrefix + "-")
+        } | Select-Object -First 1
+    }
+    return $v
+}
+
+function Invoke-SapiSpeak($synth, $voice, $t) {
+    try {
+        if ($voice) { $synth.SelectVoice($voice.VoiceInfo.Name) }
+        $synth.Speak($t)
+    } finally {
+        $synth.Dispose()
+    }
+}
+
+try {
+    $asTask = Get-WinRtSpeechReady
+    $matchVoice = Find-WinRtVoice $exact $prefix
+    if ($matchVoice) {
+        Invoke-WinRtSpeak $asTask $matchVoice $text
         $spoken = $true
     }
 } catch {}
@@ -89,11 +133,9 @@ if (-not $spoken) {
     try {
         Add-Type -AssemblyName System.Speech
         $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-        $v = $s.GetInstalledVoices() | Where-Object { $_.Enabled -and $_.VoiceInfo.Culture.Name.ToLowerInvariant().StartsWith($prefix) } | Select-Object -First 1
+        $v = Find-SapiVoice $s $exact $prefix
         if ($v) {
-            $s.SelectVoice($v.VoiceInfo.Name)
-            $s.Speak($text)
-            $s.Dispose()
+            Invoke-SapiSpeak $s $v $text
             $spoken = $true
         } else {
             $s.Dispose()
@@ -102,25 +144,43 @@ if (-not $spoken) {
 }
 
 if (-not $spoken) {
+    [Console]::Out.WriteLine("ECM_TTS_VOICE_FALLBACK")
+    [Console]::Out.Flush()
+
+    $asciiLetters = ([regex]::Matches($text, '[A-Za-z]')).Count
+    $nonLatinScript = ([regex]::Matches($text, '[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0400-\u04ff]')).Count
+    $preferEnglish = (@("en", "fr", "de", "es", "it", "pt") -contains $prefix) -or ($asciiLetters -gt 0 -and $nonLatinScript -eq 0)
+
+    if ($preferEnglish -and $prefix -ne "en") {
+        try {
+            $asTask = Get-WinRtSpeechReady
+            $enVoice = Find-WinRtVoice "en-us" "en"
+            if ($enVoice) {
+                Invoke-WinRtSpeak $asTask $enVoice $text
+                $spoken = $true
+            }
+        } catch {}
+
+        if (-not $spoken) {
+            try {
+                Add-Type -AssemblyName System.Speech
+                $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
+                $enSapi = Find-SapiVoice $s "en-us" "en"
+                if ($enSapi) {
+                    Invoke-SapiSpeak $s $enSapi $text
+                    $spoken = $true
+                } else {
+                    $s.Dispose()
+                }
+            } catch {}
+        }
+    }
+}
+
+if (-not $spoken) {
     try {
-        Add-Type -AssemblyName System.Runtime.WindowsRuntime
-        [Windows.Media.SpeechSynthesis.SpeechSynthesizer, Windows.Media.SpeechSynthesis, ContentType = WindowsRuntime] | Out-Null
-        $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
-        $synth = New-Object Windows.Media.SpeechSynthesis.SpeechSynthesizer
-        $op = $synth.SynthesizeTextToStreamAsync($text)
-        $task = $asTask.MakeGenericMethod([Windows.Media.SpeechSynthesis.SpeechSynthesisStream]).Invoke($null, @($op))
-        $winStream = $task.GetAwaiter().GetResult()
-        $netStream = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($winStream)
-        $ms = New-Object System.IO.MemoryStream
-        $netStream.CopyTo($ms)
-        $ms.Position = 0
-        $player = New-Object System.Media.SoundPlayer $ms
-        $player.PlaySync()
-        $player.Dispose()
-        $ms.Dispose()
-        $netStream.Dispose()
-        $winStream.Dispose()
-        $synth.Dispose()
+        $asTask = Get-WinRtSpeechReady
+        Invoke-WinRtSpeak $asTask $null $text
         $spoken = $true
     } catch {}
 }
@@ -128,8 +188,7 @@ if (-not $spoken) {
 if (-not $spoken) {
     Add-Type -AssemblyName System.Speech
     $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
-    $s.Speak($text)
-    $s.Dispose()
+    Invoke-SapiSpeak $s $null $text
 }
 """
         let psi = ProcessStartInfo("powershell.exe")
@@ -173,6 +232,7 @@ type SpeechService() =
     let mutable activeKey: string option = None
     let mutable playGeneration = 0L
     let stateChanged = Event<bool * string option>()
+    let voiceFallbackOccurred = Event<string>()
 
     let triggerState () =
         let isSp, key = lock syncLock (fun () -> activeKey.IsSome, activeKey)
@@ -219,6 +279,9 @@ type SpeechService() =
 
     /// <summary>読み上げ状態（IsSpeaking, ActiveKey）の変化通知イベント。</summary>
     member _.StateChanged = stateChanged.Publish
+
+    /// <summary>指定言語の音声が見つからず既定の音声へフォールバックしたことを通知するイベント。</summary>
+    member _.VoiceFallbackOccurred = voiceFallbackOccurred.Publish
 
     /// <summary>現在再生中の読み上げを停止する。</summary>
     member _.Stop() : unit =
@@ -270,7 +333,19 @@ type SpeechService() =
                             triggerState ()
                             Task.Run(fun () ->
                                 try
+                                    let rec drainStdout () =
+                                        match proc.StandardOutput.ReadLine() with
+                                        | null -> ()
+                                        | line ->
+                                            if line.Contains("ECM_TTS_VOICE_FALLBACK", StringComparison.Ordinal) then
+                                                let stillMine = lock syncLock (fun () -> playGeneration = myGen)
+                                                if stillMine then
+                                                    try voiceFallbackOccurred.Trigger(languageCode) with _ -> ()
+                                            drainStdout ()
+                                    let errTask = proc.StandardError.ReadToEndAsync()
+                                    drainStdout ()
                                     proc.WaitForExit()
+                                    try errTask.Wait(500) |> ignore with _ -> ()
                                 with _ -> ()
                                 let changed =
                                     lock syncLock (fun () ->

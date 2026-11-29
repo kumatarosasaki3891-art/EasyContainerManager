@@ -36,17 +36,17 @@
     <Grid>
         <Grid RowDefinitions="Auto,*" Margin="24" RowSpacing="16">
         <Grid Grid.Row="0" RowDefinitions="Auto,Auto,Auto,Auto,Auto" RowSpacing="8">
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="24">
-                <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                    <Border Width="48" Height="48" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <Grid Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="12" VerticalAlignment="Center" ClipToBounds="True">
+                    <Border Grid.Column="0" Width="48" Height="48" CornerRadius="10" ClipToBounds="True" VerticalAlignment="Center">
                         <Image Source="/Assets/icon.jpg" Stretch="UniformToFill" />
                     </Border>
-                    <StackPanel Spacing="3" VerticalAlignment="Center">
-                        <TextBlock Text="{Binding AppTitle}" FontSize="26" FontWeight="Bold" TextWrapping="Wrap" />
-                        <TextBlock Text="{Binding AppSubtitle}" Foreground="Gray" TextWrapping="Wrap" />
+                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center" MinWidth="0">
+                        <TextBlock Text="{Binding AppTitle}" FontSize="26" FontWeight="Bold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding AppTitle}" />
+                        <TextBlock Text="{Binding AppSubtitle}" Foreground="Gray" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding AppSubtitle}" />
                     </StackPanel>
-                </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ComboBox ItemsSource="{Binding Languages}"
                               SelectedItem="{Binding Language, Mode=TwoWay}" Width="124" VerticalAlignment="Center">
                         <ComboBox.ItemTemplate>
