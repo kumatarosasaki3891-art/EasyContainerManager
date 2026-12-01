@@ -114,7 +114,7 @@
     {
         "type": "file",
         "url": "https://api.nuget.org/v3-flatcontainer/fsharp.core/10.1.404/fsharp.core.10.1.404.nupkg",
-        "sha512": "f9c051971c708922cf5d193b34c0243a648991ceb833ccf53feb7a3eeb178a934694af2f53947539bc6c91cf973ea898c0e5d98f918c6636a23aad2950081b73",
+        "sha512": "14c6650e382ad0f9b8ff097cbaa078e1910704a3726989034fa2f25fffb0839df762347f769e7550167543221da2572c46a9a597148444188420a2532b8bef49",
         "dest": "nuget-sources",
         "dest-filename": "fsharp.core.10.1.404.nupkg"
     },
