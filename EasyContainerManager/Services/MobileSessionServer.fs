@@ -281,7 +281,7 @@ type MobileDashboardSnapshot = {
     static member Empty =
         {
             UpdatedAtUtc = DateTimeOffset.UtcNow.ToString("o")
-            LanguageCode = "ja-JP"
+            LanguageCode = "en-US"
             EngineMode = "Docker"
             EngineRunning = false
             Containers = []
@@ -433,7 +433,7 @@ type MobileSessionServer() =
         let snap, stateCopy =
             lock syncLock (fun () -> snapshot, authState)
         let remSec = MobileSessionAuth.remainingSeconds nowUtc stateCopy
-        let isJa = (FaqData.resolveFaqLanguage lang) = "ja-JP"
+        let resolvedLang = FaqData.resolveFaqLanguage lang
         let alertsMapped =
             snap.Alerts
             |> List.map (fun a ->
@@ -503,7 +503,7 @@ type MobileSessionServer() =
             |> Option.defaultValue Unchecked.defaultof<_>
         JsonSerializer.Serialize(
             {| updatedAtUtc = snap.UpdatedAtUtc
-               lang = (if isJa then "ja-JP" else "en-US")
+               lang = resolvedLang
                engineMode = snap.EngineMode
                engineRunning = snap.EngineRunning
                remainingSeconds = remSec
@@ -516,21 +516,28 @@ type MobileSessionServer() =
                assistant = assistantMapped |})
 
     let buildErrorHtml (lang: string) (reason: MobileSessionAuth.AccessDeniedReason) : string =
-        let isJa = (FaqData.resolveFaqLanguage lang) = "ja-JP"
+        let resolvedLang = FaqData.resolveFaqLanguage lang
+        let isJa = resolvedLang = "ja-JP"
+        let isTw = resolvedLang = "tw"
         let title, body =
             match reason with
             | MobileSessionAuth.SessionNotActive ->
                 if isJa then "セッション未開始", "PC 側で「スマホ連携 (QR)」セッションが開始されていません。"
+                elif isTw then "Dwumadi Nhyɛɛ Ase", "Fon QR dwumadi biara nni hɔ a ɛreyɛ adwuma wɔ PC no so seesei."
                 else "Session Not Active", "No Phone QR session is currently active on the PC."
             | MobileSessionAuth.SessionExpired ->
                 if isJa then "セッション期限切れ", "無通信タイムアウトのためセッションが切断されました。PC 側で QR コードを再発行してください。"
+                elif isTw then "Dwumadi Bere Atwam", "Dwumadi no atwa esiane sɛ wɔanyɛ hwee nti. San yi QR kood foforɔ wɔ PC no so."
                 else "Session Expired", "Session disconnected due to inactivity timeout. Reissue the QR code on the PC."
             | MobileSessionAuth.LockedToAnotherDevice ->
                 if isJa then "他の端末で接続中", "1 対 1 セッションのため、最初に QR を読み取ったスマートフォン以外の端末からはアクセスできません。"
+                elif isTw then "Wɔde Abata Afiri Foforɔ Ho", "Wɔde saa 1-ne-1 dwumadi yi abata fon foforɔ ho dedaw."
                 else "Locked to Another Device", "This 1-on-1 session is already locked to another smartphone."
             | MobileSessionAuth.InvalidToken ->
                 if isJa then "認証エラー", "セッションの QR トークンが無効です。PC 画面の QR コードをもう一度読み取ってください。"
+                elif isTw then "Wɔamma Kwan", "QR dwumadi tookin no nni mu anaa enni hɔ. San fa fon skan QR kood wɔ wo PC so bio."
                 else "Access Denied", "Invalid or missing QR session token. Scan the QR code on your PC again."
+        let htmlLang = if isJa then "ja" elif isTw then "tw" else "en"
         sprintf """<!DOCTYPE html>
 <html lang="%s">
 <head>
@@ -550,11 +557,13 @@ type MobileSessionServer() =
     <p>%s</p>
   </div>
 </body>
-</html>""" (if isJa then "ja" else "en") (enc title) (enc title) (enc body)
+</html>""" htmlLang (enc title) (enc title) (enc body)
 
     let buildMobilePageHtml (nowUtc: DateTimeOffset) (lang: string) (sessionTokenForJs: string) : string =
         let faqLang = FaqData.resolveFaqLanguage lang
         let isJa = faqLang = "ja-JP"
+        let isTw = faqLang = "tw"
+        let pick ja tw en = if isJa then ja elif isTw then tw else en
         let snapJson = buildSnapshotJson nowUtc faqLang
         let faqJson =
             let cats = FaqData.categoriesForLanguage faqLang
@@ -568,54 +577,54 @@ type MobileSessionServer() =
                            c.Items
                            |> List.map (fun i -> {| id = i.Id; q = i.Question; a = i.Answer |}) |}))
 
-        let tTitle = if isJa then "簡単コンテナ管理 — モバイル閲覧" else "Easy Container Manager — Mobile View"
-        let tReadOnlyBadge = if isJa then "🔒 1対1セッション・閲覧専用（操作不可）" else "🔒 1-on-1 Session · Read-Only"
-        let tTabOverview = if isJa then "一覧・状態" else "Overview"
-        let tTabVolumes = if isJa then "ボリューム" else "Volumes"
-        let tTabAlerts = if isJa then "アラート" else "Alerts"
-        let tTabAssistant = if isJa then "アシスタント" else "Assistant"
-        let tTabFaq = if isJa then "初心者 FAQ" else "Beginner FAQ"
-        let tFooter = if isJa then "同一 Wi-Fi 内・読み取り専用 / 操作や外部公開は行いません" else "Same Wi-Fi Read-Only · No remote control or public exposure"
+        let tTitle = pick "簡単コンテナ管理 — モバイル閲覧" "Kɔntɛna Hwɛsofoɔ a Ɛyɛ Mmerɛ — Fon Hwɛbea" "Easy Container Manager — Mobile View"
+        let tReadOnlyBadge = pick "🔒 1対1セッション・閲覧専用（操作不可）" "🔒 1-ne-1 Dwumadi · Akenkan Nkutoo" "🔒 1-on-1 Session · Read-Only"
+        let tTabOverview = pick "一覧・状態" "Nsɛm Nyinaa" "Overview"
+        let tTabVolumes = pick "ボリューム" "Vɔlum ahorow" "Volumes"
+        let tTabAlerts = pick "アラート" "Kɔkɔbɔ" "Alerts"
+        let tTabAssistant = pick "アシスタント" "Ɔboafoɔ" "Assistant"
+        let tTabFaq = pick "初心者 FAQ" "Mfitiasefo FAQ" "Beginner FAQ"
+        let tFooter = pick "同一 Wi-Fi 内・読み取り専用 / 操作や外部公開は行いません" "Wi-Fi Koro Akenkan Nkutoo · Enni akyirikyiri tumi anaa abɔnten bue" "Same Wi-Fi Read-Only · No remote control or public exposure"
 
         let labelsJson =
             JsonSerializer.Serialize(
-                {| running = if isJa then "起動中" else "Running"
-                   stopped = if isJa then "停止" else "Stopped"
-                   restarting = if isJa then "再起動中" else "Restarting"
-                   unknown = if isJa then "不明" else "Unknown"
-                   containersTitle = if isJa then "コンテナ一覧" else "Containers"
-                   volumesTitle = if isJa then "ボリューム一覧" else "Volumes"
-                   alertsTitle = if isJa then "アラート履歴" else "Alert History"
-                   faqTitle = if isJa then "初心者向け FAQ" else "Beginner FAQ"
-                   noContainers = if isJa then "コンテナはありません。" else "No containers."
-                   noVolumes = if isJa then "ボリュームはありません。" else "No volumes."
-                   noAlerts = if isJa then "アラートはまだありません。" else "No alerts yet."
-                   noAssistant = if isJa then "アシスタント診断データがまだありません。" else "No assistant report yet."
-                   assistantDiskLbl = if isJa then "ディスク使用率" else "Disk usage"
-                   assistantMemLbl = if isJa then "メモリ使用率" else "Memory usage"
-                   assistantHeadroomLbl = if isJa then "増設余裕の目安" else "Headroom estimate"
-                   assistantSpaceTitle = if isJa then "容量を消費している場所" else "Top Space Consumers"
-                   speakSummary = if isJa then "🔊 要約を読み上げ" else "🔊 Read summary"
-                   unused = if isJa then "未使用" else "Unused"
-                   inUse = if isJa then "使用中" else "In use"
-                   anon = if isJa then "匿名" else "Anonymous"
-                   named = if isJa then "名前付き" else "Named"
-                   unusedWarn = if isJa then "未使用で容量を消費" else "Unused space"
-                   diagDanger = if isJa then "診断: 危険" else "Diag: Danger"
-                   diagWarn = if isJa then "診断: 注意" else "Diag: Warning"
-                   speak = if isJa then "🔊 読み上げ" else "🔊 Read"
-                   stopSpeak = if isJa then "⏹ 停止" else "⏹ Stop"
-                   ttsLocale = if isJa then "ja-JP" else "en-US"
-                   engineLbl = if isJa then "エンジン" else "Engine"
-                   totalContainersLbl = if isJa then "コンテナ" else "Containers"
-                   totalVolumesLbl = if isJa then "ボリューム合計" else "Volumes Total"
-                   unusedVolLbl = if isJa then "未使用ボリューム" else "Unused Volumes"
-                   sessionRemLbl = if isJa then "残り" else "Left"
-                   liveAlertPrefix = if isJa then "🚨 新着アラート: " else "🚨 Alert: "
-                   dismiss = if isJa then "閉じる" else "Dismiss" |})
+                {| running = pick "起動中" "Ɛreyɛ adwuma" "Running"
+                   stopped = pick "停止" "Agyina" "Stopped"
+                   restarting = pick "再起動中" "Ɛresan ahyɛ ase" "Restarting"
+                   unknown = pick "不明" "Yɛnnim" "Unknown"
+                   containersTitle = pick "コンテナ一覧" "Kɔntɛna ahorow" "Containers"
+                   volumesTitle = pick "ボリューム一覧" "Vɔlum ahorow" "Volumes"
+                   alertsTitle = pick "アラート履歴" "Kɔkɔbɔ Abakɔsɛm" "Alert History"
+                   faqTitle = pick "初心者向け FAQ" "Mfitiasefo FAQ" "Beginner FAQ"
+                   noContainers = pick "コンテナはありません。" "Kɔntɛna biara nni hɔ." "No containers."
+                   noVolumes = pick "ボリュームはありません。" "Vɔlum biara nni hɔ." "No volumes."
+                   noAlerts = pick "アラートはまだありません。" "Kɔkɔbɔ biara nni hɔ ɛ." "No alerts yet."
+                   noAssistant = pick "アシスタント診断データがまだありません。" "Ɔboafoɔ amanneɛbɔ biara nni hɔ ɛ." "No assistant report yet."
+                   assistantDiskLbl = pick "ディスク使用率" "Disk dwumadi" "Disk usage"
+                   assistantMemLbl = pick "メモリ使用率" "Mɛmori dwumadi" "Memory usage"
+                   assistantHeadroomLbl = pick "増設余裕の目安" "Kwan a ɛda hɔ nsusuho" "Headroom estimate"
+                   assistantSpaceTitle = pick "容量を消費している場所" "Nea ɛregye disk kɛse paa" "Top Space Consumers"
+                   speakSummary = pick "🔊 要約を読み上げ" "🔊 Kenkan nsɛm tiawa" "🔊 Read summary"
+                   unused = pick "未使用" "Wɔmfa nyɛ adwuma" "Unused"
+                   inUse = pick "使用中" "Ɛreyɛ adwuma" "In use"
+                   anon = pick "匿名" "Enni din" "Anonymous"
+                   named = pick "名前付き" "Ɛwɔ din" "Named"
+                   unusedWarn = pick "未使用で容量を消費" "Kwan a wɔmfa nyɛ adwuma" "Unused space"
+                   diagDanger = pick "診断: 危険" "Nhwehwɛmu: Asiane" "Diag: Danger"
+                   diagWarn = pick "診断: 注意" "Nhwehwɛmu: Kɔkɔbɔ" "Diag: Warning"
+                   speak = pick "🔊 読み上げ" "🔊 Kenkan" "🔊 Read"
+                   stopSpeak = pick "⏹ 停止" "⏹ Gyina" "⏹ Stop"
+                   ttsLocale = pick "ja-JP" "tw-GH" "en-US"
+                   engineLbl = pick "エンジン" "Ɛngyin" "Engine"
+                   totalContainersLbl = pick "コンテナ" "Kɔntɛna ahorow" "Containers"
+                   totalVolumesLbl = pick "ボリューム合計" "Vɔlum Ne Nyinaa" "Volumes Total"
+                   unusedVolLbl = pick "未使用ボリューム" "Vɔlum a Wɔmfa Nyɛ Adwuma" "Unused Volumes"
+                   sessionRemLbl = pick "残り" "Aka" "Left"
+                   liveAlertPrefix = pick "🚨 新着アラート: " "🚨 Kɔkɔbɔ: " "🚨 Alert: "
+                   dismiss = pick "閉じる" "To mu" "Dismiss" |})
 
         $"""<!DOCTYPE html>
-<html lang="{if isJa then "ja" else "en"}">
+<html lang="{if isJa then "ja" elif isTw then "tw" else "en"}">
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
@@ -667,7 +676,8 @@ type MobileSessionServer() =
     </div>
     <select id="langSel" class="lang-sel" onchange="switchLang(this.value)">
       <option value="ja-JP" {if isJa then "selected" else ""}>日本語</option>
-      <option value="en-US" {if not isJa then "selected" else ""}>English</option>
+      <option value="en-US" {if not isJa && not isTw then "selected" else ""}>English</option>
+      <option value="tw" {if isTw then "selected" else ""}>Twi (Asante)</option>
     </select>
   </div>
 

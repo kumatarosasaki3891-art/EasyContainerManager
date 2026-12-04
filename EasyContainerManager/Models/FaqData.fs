@@ -37,7 +37,7 @@ type FaqDisplayItem = {
     member this.SpeechKey = "faq:" + this.Id
     member this.SpeechPayload = this.Question + "。 " + this.Answer
 
-/// <summary>初心者向け FAQ データ（日本語＋英語、他言語は英語へフォールバック）を提供するモジュール。</summary>
+/// <summary>初心者向け FAQ データ（日本語・英語・チュイ語、他言語は英語へフォールバック）を提供するモジュール。</summary>
 module FaqData =
 
     let private jaCategories : FaqCategory list =
@@ -268,23 +268,154 @@ module FaqData =
             }
         ]
 
-    /// <summary>UI 言語コードに対応する FAQ 本文言語（ja-JP または en-US）を返す。</summary>
+    let private twCategories : FaqCategory list =
+        [
+            {
+                Id = "basics"
+                Icon = "🐳"
+                Title = "Kɔntɛna Mfitiaseɛ"
+                Items =
+                    [
+                        {
+                            Id = "what-is-container"
+                            Question = "Dɛn ne kɔntɛna?"
+                            Answer = "Kɔntɛna kyekyere dwumadi (app) ne ne nhyehyɛe ne nneɛma a ehia ma no bom wɔ adaka biako mu.\nƐma wo PC ho tew na ɛyɛ adwuma pɛpɛɛpɛ wɔ kɔmputa ahorow so."
+                        }
+                        {
+                            Id = "image-vs-container"
+                            Question = "Nsonsonoe bɛn na ɛwɔ mfonini (image) ne kɔntɛna ntam?"
+                            Answer = "Mfonini yɛ dwumadi no nhyehyɛe krataa a wɔnnsesa no, na kɔntɛna ne adwuma ankasa a efi saa nhyehyɛe no mu ba a ɛreyɛ adwuma anaa agyina.\nWubetumi de mfonini biako ayɛ kɔntɛna pii anaa woasan de mfonini no ayɛ kɔntɛna foforɔ bere biara."
+                        }
+                        {
+                            Id = "engines-diff"
+                            Question = "Nsonsonoe bɛn na ɛwɔ Docker, Podman, ne nerdctl ntam?"
+                            Answer = "Ne nyinaa yɛ kɔntɛna ɛngyin ahorow a etumi ma kɔntɛna a ɛne no hyia yɛ adwuma:\n- Docker: Kɔntɛna ɛngyin a wɔtaa de di dwuma paa.\n- Podman: Ɛngyin a etumi yɛ adwuma a enni daemon na ɛne Docker ahyɛde hyia.\n- nerdctl: CLI a emu yɛ hare ma containerd.\nKɔntɛna Hwɛsofoɔ a Ɛyɛ Mmerɛ hu nea wɔde asi so no wɔ ne ho so na ɛma wutumi sesa."
+                        }
+                    ]
+            }
+            {
+                Id = "compose-volumes"
+                Icon = "📦"
+                Title = "Compose ne Vɔlum"
+                Items =
+                    [
+                        {
+                            Id = "what-is-compose"
+                            Question = "Dɛn ne Compose?"
+                            Answer = "Compose ma wutumi kyerɛkyerɛ kɔntɛna pii a ɛbata ho (te sɛ wɛb dwumadi ne ne deetabees) na wohyɛ ase anaa wugyina ne nyinaa bom denam fael biako te sɛ compose.yaml so.\nFa fɔlda bi ka Compose tab no ho na hwɛ nhyehyɛe mũ no nyinaa so wɔ baabi biako."
+                        }
+                        {
+                            Id = "what-is-volume"
+                            Question = "Dɛn ne vɔlum, na adɛn nti na ne disk kɛse kɔ soro?"
+                            Answer = "Vɔlum kora deeta a ɛtena hɔ daa (te sɛ deetabees fael anaa nneɛma a wɔde akɔ soro) wɔ kɔntɛna no akyi sɛnea ɛbɛyɛ a deeta no renyera bere a wɔsan yɛ kɔntɛna foforɔ.\nVɔlum a wɔmfa nyɛ adwuma anaa enni din a ɛka akyi bere a wɔasan ayɛ kɔntɛna no betumi agye disk kɛse pii.\nHyɛ no nsow: Ahobammɔ nti, Vɔlum tab no yɛ akenkan nkutoo na enyi biribiara mfi hɔ na ɛnyɛ prune da."
+                        }
+                        {
+                            Id = "port-exposure-yellow"
+                            Question = "Adɛn nti na wɔde kɔla kɔkɔɔ/akokɔsrade (0.0.0.0) hyɛ pɔɔt bi a abue agyirae?"
+                            Answer = "Pɔɔt ahorow a wɔde abata 0.0.0.0 anaa [::] ho no, mfiri foforɔ a ɛwɔ wo nɛtwɛɛk (LAN) so betumi aka ho.\nPɔɔt ahorow a wɔde abata 127.0.0.1 ho no, saa PC yi nkutoo na etumi ka ho. Kɔkɔbɔ kɔla boa ma wuhu bere a woammɔ pɔ sɛ wobɛbue ama abɔnten."
+                        }
+                    ]
+            }
+            {
+                Id = "diagnostics-logs"
+                Icon = "🩺"
+                Title = "Nhwehwɛmu ne Lɔɔg"
+                Items =
+                    [
+                        {
+                            Id = "what-diagnostics-does"
+                            Question = "Dɛn na Dwuma Nhwehwɛmu ne Vɛɛsyɛn Nhwehwɛmu hwehwɛ?"
+                            Answer = "Wɔyɛ akenkan nkutoo nhwehwɛmu wɔ wo kɔmputa so wɔ kɔntɛna tebea (nsan-hyɛ-ase pii, OOMKilled), lɔɔg mfomso a aba nnansa yi, ne vɔlum akɛse a ɛbata ho ho.\nWɔsan hwehwɛ nkyerɛase deeta a wɔakora fi GitHub so de hu rantaem a awie ne bere (EOL) ne kɔkɔbɔ akɛse. Wɔmfa dwumadini deeta biara nkɔ baabiara da."
+                        }
+                        {
+                            Id = "where-history-saved"
+                            Question = "Ɛhe na wɔkora dwumadi abakɔsɛm ne kɔkɔbɔ abakɔsɛm?"
+                            Answer = "Dwumadi a woyɛ wɔ kɔntɛna/Compose ho ne kɔkɔbɔ a ɛda adi bere a ɛhyɛ ne ho foforɔ no, wɔkora no wɔ SQLite (compose_projects.db) mu wɔ wo kɔmputa so.\nFoforɔhyɛ a ɛkɔ so sɛkan 10 biara no nka dwumadi abakɔsɛm no ho, sɛnea ɛbɛyɛ mmerɛ sɛ wobɛhwɛ dwumadi ankasa akyi."
+                        }
+                    ]
+            }
+            {
+                Id = "mobile-qr"
+                Icon = "📱"
+                Title = "Fon QR ne Nne Akenkan"
+                Items =
+                    [
+                        {
+                            Id = "mobile-qr-safety"
+                            Question = "So Fon QR Dwumadi no wɔ ahobammɔ?"
+                            Answer = "Aane. Wɛb sɛɛva no hyɛ ase bere a woklik Hyɛ dwumadi ase wɔ Fon QR nkɔmmɔbɔ mu nkutoo na ennyina hɔ ntie wɔ akyi daa.\nƐyɛ adwuma wɔ wo Wi-Fi no ara so (empue abɔnten), ɛkyekyere 1-ne-1 ma fon a edi kan a ɛskan QR kood no nkutoo, etwa sɛ simma 15 twam a hwee nkɔ so a, na ɛyɛ akenkan nkutoo."
+                        }
+                        {
+                            Id = "mobile-qr-troubleshoot"
+                            Question = "Dɛn na ɛsɛ sɛ mehwɛ sɛ me fon ntumi mmue QR krataafa no a?"
+                            Answer = "1) Hwɛ sɛ wo fon ne wo PC wɔ Wi-Fi rauta koro no ara so (dum 4G/5G).\n2) Yi Wi-Fi LAN IP ankasa te sɛ 192.168.x.x sen sɛ wubeyi WSL/VPN adɛpta.\n3) Hwɛ sɛ Windows Firewall ma kwan ma kokoam nɛtwɛɛk nkitahodi."
+                        }
+                        {
+                            Id = "where-is-tts"
+                            Question = "Ɛhe na metumi de nne akenkan (🔊) adi dwuma?"
+                            Answer = "Wɔ dɛsktɔp app no mu no, OS nne akenkan wɔ Ɔboafoɔ nsɛm tiawa, kɔkɔbɔ banna, ne Mfitiasefo FAQ asɛm biara ho (🔊 bɔton).\nWɔ Fon QR krataafa no so no, brawsa Web Speech API nne akenkan wɔ Ɔboafoɔ tab, kɔkɔbɔ banna, ne FAQ mmuae biara mu."
+                        }
+                        {
+                            Id = "what-is-assistant"
+                            Question = "Dɛn na Ɔboafoɔ tab no hwehwɛ mu?"
+                            Answer = "Ɛyɛ akenkan nkutoo nhwehwɛmu ma disk nhyɛso (85% kɔkɔbɔ / 95% asiane), mɛmori nhyɛso (80% kɔkɔbɔ / 90% asiane), kwan a ɛda hɔ nsusuho ('~N kɔntɛna bio' fi kɔntɛna a ɛreyɛ adwuma mɛmori mfinimfini mu), nea ɛregye disk kɛse paa, ne kɔntɛna lɔɔg a ayɛ kɛse dodo anaa enni lɔɔg nsesa (max-size / max-file).\nHyɛ no nsow: Kwan a ɛda hɔ yɛ akwankyerɛ kɛkɛ, ɛnyɛ bɔhyɛ. Wɔ Windows so no, wɔkyerɛ hɔɔst draev kɛse ne ɛngyin VM mɛmori anohyeto. Wɔnsesa fael te sɛ daemon.json wɔ ne ho so da."
+                        }
+                    ]
+            }
+            {
+                Id = "ssh-remote"
+                Icon = "🔐"
+                Title = "SSH Akyirikyiri Nkitahodi"
+                Items =
+                    [
+                        {
+                            Id = "ssh-credentials"
+                            Question = "So wɔkora SSH paswɛɛd anaa kokoam safoa?"
+                            Answer = "Daabi. Wɔkora wo kokoam safoa fael kwan no nkutoo. Wɔnkora paswɛɛd anaa passphrases da na wɔmmisa nso.\nMa safoa a ɛwɔ passphrase no, fa hyɛ ssh-agent mu na gya kokoam safoa kwan no hɔ kwa."
+                        }
+                        {
+                            Id = "ssh-connect-fail"
+                            Question = "Dɛn na ɛsɛ sɛ mehwɛ sɛ SSH nkitahodi anni nkonim a?"
+                            Answer = "Di kan fa wo tɛɛminal kɔ so prɛko ansa na woahwɛ hɔɔst safoa nsateaa ahyɛnsode na woakyerɛw ato known_hosts mu.\nKɔntɛna Hwɛsofoɔ a Ɛyɛ Mmerɛ de StrictHostKeyChecking=yes ne BatchMode=yes di dwuma ma ahobammɔ."
+                        }
+                    ]
+            }
+        ]
+
+    let private isTwiCode (languageCode: string) : bool =
+        if String.IsNullOrWhiteSpace(languageCode) then false
+        else
+            let norm = languageCode.Trim().Replace('_', '-').ToLowerInvariant()
+            norm = "tw"
+            || norm.StartsWith("tw-", StringComparison.Ordinal)
+            || norm = "twi"
+            || norm = "ak"
+            || norm.StartsWith("ak-", StringComparison.Ordinal)
+            || norm = "aka"
+
+    /// <summary>UI 言語コードに対応する FAQ 本文言語（ja-JP, tw, または en-US）を返す。</summary>
     let resolveFaqLanguage (languageCode: string) : string =
         if not (isNull languageCode) && languageCode.StartsWith("ja", StringComparison.OrdinalIgnoreCase) then
             "ja-JP"
+        elif isTwiCode languageCode then
+            "tw"
         else
             "en-US"
 
-    /// <summary>指定 UI 言語が日本語・英語以外のため英語フォールバック案内を表示すべきかを返す。</summary>
+    /// <summary>指定 UI 言語が日本語・英語・チュイ語以外のため英語フォールバック案内を表示すべきかを返す。</summary>
     let isEnglishFallback (languageCode: string) : bool =
         if String.IsNullOrWhiteSpace(languageCode) then false
         else
             not (languageCode.StartsWith("ja", StringComparison.OrdinalIgnoreCase))
             && not (languageCode.StartsWith("en", StringComparison.OrdinalIgnoreCase))
+            && not (isTwiCode languageCode)
 
     /// <summary>指定 FAQ 言語のカテゴリ一覧を返す。</summary>
     let categoriesForLanguage (faqLang: string) : FaqCategory list =
-        if resolveFaqLanguage faqLang = "ja-JP" then jaCategories else enCategories
+        match resolveFaqLanguage faqLang with
+        | "ja-JP" -> jaCategories
+        | "tw" -> twCategories
+        | _ -> enCategories
 
     /// <summary>カテゴリとキーワードで FAQ 項目を絞り込む。</summary>
     let filterItems (faqLang: string) (categoryIdOpt: string option) (query: string) : FaqDisplayItem list =

@@ -75,6 +75,7 @@ module DevToolsConfig =
         | "it-IT" -> "it"
         | "pt-BR" -> "pt-BR"
         | "ru-RU" -> "ru"
+        | "tw" | "tw-GH" -> "tw"
         | _ when String.IsNullOrWhiteSpace(raw) -> "en"
         | other -> other
 

@@ -24,7 +24,7 @@
       <li>SSH Remote Management: Connect to remote container hosts using ssh-agent or private keys with strict host key checking.</li>
       <li>Resource Monitoring: Real-time CPU, memory, and network I/O tracking with optional in-app threshold alerts.</li>
       <li>In-Container Service &amp; Version Diagnostics: Read-only inspection of container logs, runtime branches, EOL status, and curated critical advisories cached in local SQLite.</li>
-      <li>Multi-language Support: Available in 11 languages.</li>
+      <li>Multi-language Support: Available in 12 languages (including Twi).</li>
     </ul>
     <p xml:lang="ja">
       簡単コンテナ管理 (EasyContainerManager) は、Docker・Podman・nerdctl のコンテナ、イメージ、Compose プロジェクトをローカル環境および SSH リモートホスト上でまとめて管理できる軽量デスクトップツールです。
@@ -39,7 +39,7 @@
       <li>SSH リモート管理: ssh-agent や秘密鍵を利用した安全なリモートホスト管理（StrictHostKeyChecking 有効）。</li>
       <li>リソース監視: コンテナ別の CPU・メモリ・通信量・Compose 稼働状況の監視とアプリ内通知。</li>
       <li>サービス・バージョン診断: ローカル SQLite キャッシュを用いたランタイム EOL・遅れ・精選された緊急アドバイザリおよびログ診断。</li>
-      <li>11言語対応: 日本語、英語、中国語（簡体字・繁体字）、韓国語、フランス語、ドイツ語、スペイン語、イタリア語、ポルトガル語、ロシア語に対応。</li>
+      <li>12言語対応: 日本語、英語、中国語（簡体字・繁体字）、韓国語、フランス語、ドイツ語、スペイン語、イタリア語、ポルトガル語、ロシア語、チュイ語（Twi）に対応。</li>
     </ul>
   </description>
 
@@ -60,6 +60,12 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="1.3.1" date="2026-12-04">
+      <description>
+        <p>Added first-launch OS locale auto-detection (defaulting to English on non-Japanese locales to avoid missing CJK glyph boxes on Linux) and full Twi (Asante) language support across UI, Beginner FAQ, diagnostics, and Phone QR view (12 languages total).</p>
+        <p xml:lang="ja">初回起動時の OS ロケール自動判定（日本語以外の環境では英語 UI を既定にして Linux での日本語フォント欠如による文字化けを防止）およびチュイ語（Twi / Asante）の UI・初心者向け FAQ・診断・スマホ連携ページ対応（全12言語）を追加しました。</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-11-29">
       <description>
         <p>Added rule-based Container Assistant (disk/memory pressure detection, rough headroom estimate, top space consumers, log bloat &amp; read-only rotation config snippets) and OS-standard desktop text-to-speech read-aloud alongside expanded Phone QR Assistant support.</p>

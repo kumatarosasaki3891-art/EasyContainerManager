@@ -127,7 +127,8 @@ type MainViewModel(
     let mutable faqSearchText = ""
     let faqLanguageOptions =
         [| ChoiceOption("ja-JP", "日本語")
-           ChoiceOption("en-US", "English") |]
+           ChoiceOption("en-US", "English")
+           ChoiceOption("tw", "Twi (Asante)") |]
     let mutable faqCategoryOptions : ChoiceOption array = [||]
     let mobileServer = new MobileSessionServer()
     let lanIpCandidates = ObservableCollection<ChoiceOption>()
@@ -203,9 +204,9 @@ type MainViewModel(
             let asm = typeof<MainViewModel>.Assembly
             if asm.GetName().Name = "EasyContainerManager" then
                 let v = asm.GetName().Version
-                if isNull v then "1.3.0" else sprintf "%d.%d.%d" v.Major v.Minor (max 0 v.Build)
+                if isNull v then "1.3.1" else sprintf "%d.%d.%d" v.Major v.Minor (max 0 v.Build)
             else
-                "1.3.0"
+                "1.3.1"
     let postOnUI action =
         if isNull Dispatcher.UIThread then action()
         else
@@ -851,6 +852,7 @@ type MainViewModel(
     }
 
     do
+        for project in composeProjects do project.LanguageCode <- languageCode
         connectionOptions.Add(ChoiceOption("local", localize "ローカル" "Local"))
         for connection in settings.SshConnections do connectionOptions.Add(ChoiceOption(connection.Id, connection.Name))
         this.RebuildFaqCategoryOptions()
@@ -919,7 +921,9 @@ type MainViewModel(
                     composeCli <- ContainerCli(runtime = engine)
                     composeProjects.Clear()
                     for project in settings.ComposeProjects do
-                        if isComposeInScope project then composeProjects.Add(project)
+                        if isComposeInScope project then
+                            project.LanguageCode <- languageCode
+                            composeProjects.Add(project)
                     composeAlerts.Reset()
                     this.NewComposeName <- ""
                     this.NewComposePath <- ""
@@ -988,7 +992,9 @@ type MainViewModel(
                     stats.Clear()
                     composeProjects.Clear()
                     for project in settings.ComposeProjects do
-                        if isComposeInScope project then composeProjects.Add(project)
+                        if isComposeInScope project then
+                            project.LanguageCode <- languageCode
+                            composeProjects.Add(project)
                     resourceAlerts.Reset()
                     composeAlerts.Reset()
                     resourceHistoryTracker.Reset()
@@ -2060,6 +2066,7 @@ type MainViewModel(
                     project.Name <- newComposeName.Trim()
                     project.FolderPath <- fullPath
                     project.BrowserUrl <- browserUrl
+                    project.LanguageCode <- languageCode
                     ComposeRepository.Save(project)
                     composeProjects.Add(project)
                     persistComposeProjects()
@@ -3206,7 +3213,7 @@ type MainViewModel(
     member _.DevLoadDemoHeader = localize "📝 サンプルデータを表示" "📝 Load sample data"
     member _.DevRestoreRealHeader = localize "↩ 元の表示に戻す" "↩ Restore live view"
     member _.DevCaptureCurrentHeader = localize "📸 この画面をPNG保存（DEBUG非表示）" "📸 Save current window PNG (clean UI)"
-    member _.DevCaptureAllLanguagesHeader = localize "🌐 全11言語を一括PNG保存" "🌐 Batch-save PNGs for all 11 languages"
+    member _.DevCaptureAllLanguagesHeader = localize "🌐 全12言語を一括PNG保存" "🌐 Batch-save PNGs for all 12 languages"
     member _.DevOpenFolderHeader = localize "📁 スクリーンショット保存フォルダを開く" "📁 Open screenshots folder"
 
     member _.FormatDevShotSaved(path: string) =

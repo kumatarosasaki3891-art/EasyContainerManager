@@ -46,13 +46,13 @@ let check name condition =
     printfn "PASS: %s" name
 
 try
-    // 1. All 10 new Dev Screenshot localization keys exist in all 11 languages
+    // 1. All 10 new Dev Screenshot localization keys exist in all 12 languages
     let devKeys = [
         "📸 Store撮影 ▾"
         "📝 サンプルデータを表示"
         "↩ 元の表示に戻す"
         "📸 この画面をPNG保存（DEBUG非表示）"
-        "🌐 全11言語を一括PNG保存"
+        "🌐 全12言語を一括PNG保存"
         "📁 スクリーンショット保存フォルダを開く"
         "スクリーンショットを保存しました: {0}"
         "全{0}言語のスクリーンショットを保存しました: {1}"
@@ -60,19 +60,20 @@ try
         "元の実データ表示に戻しました"
     ]
     for key in devKeys do
-        check (sprintf "Localization has all 11 translations for %s" key) (Localization.hasAllTranslations key)
+        check (sprintf "Localization has all 12 translations for %s" key) (Localization.hasAllTranslations key)
 
-    // 2. shortLangSlug maps all 11 languages to distinct clean filenames
+    // 2. shortLangSlug maps all 12 languages to distinct clean filenames
     let slugs = Localization.languages |> Array.map (fun (code, _) -> DevToolsConfig.shortLangSlug code)
-    check "shortLangSlug maps all 11 languages uniquely" (
-        slugs.Length = 11
-        && (slugs |> Array.distinct).Length = 11
+    check "shortLangSlug maps all 12 languages uniquely" (
+        slugs.Length = 12
+        && (slugs |> Array.distinct).Length = 12
         && slugs.[0] = "ja"
         && slugs.[1] = "en"
         && slugs.[2] = "zh-CN"
         && slugs.[3] = "zh-TW"
         && slugs.[4] = "ko"
-        && slugs.[10] = "ru")
+        && slugs.[10] = "ru"
+        && slugs.[11] = "tw")
 
     // 3. CLI flag & env parsing
     let origShot = DevToolsConfig.IsScreenshotModeEnabled
@@ -141,8 +142,8 @@ try
         check (sprintf "SetUiLanguageForCapture switches cleanly to %s" code) (
             vm.CurrentLanguageCode = code && not (String.IsNullOrWhiteSpace(vm.DevShotButtonText)))
 
-    check "All 11 languages produce localized AppTitle and settings.Language remains ja-JP" (
-        seenTitles.Count = 11 && settings.Language = "ja-JP")
+    check "All 12 languages produce localized AppTitle and settings.Language remains ja-JP" (
+        seenTitles.Count = 12 && settings.Language = "ja-JP")
 
     vm.SetUiLanguageForCapture("ja-JP")
     vm.RestoreFromDemoData()

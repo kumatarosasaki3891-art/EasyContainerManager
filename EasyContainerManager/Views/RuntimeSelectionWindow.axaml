@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="EasyContainerManager.Views.RuntimeSelectionWindow"
         Icon="/Assets/app-icon.ico"
-        Title="簡単コンテナ管理"
+        Title="EasyContainerManager"
         Width="580" Height="210" MinWidth="540" MinHeight="190"
         CanResize="False" WindowStartupLocation="CenterScreen">
     <StackPanel Margin="24" Spacing="24" VerticalAlignment="Center">

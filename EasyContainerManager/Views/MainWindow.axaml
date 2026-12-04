@@ -48,7 +48,7 @@
                 </Grid>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                     <ComboBox ItemsSource="{Binding Languages}"
-                              SelectedItem="{Binding Language, Mode=TwoWay}" Width="124" VerticalAlignment="Center">
+                              SelectedItem="{Binding Language, Mode=TwoWay}" Width="136" VerticalAlignment="Center">
                         <ComboBox.ItemTemplate>
                             <DataTemplate x:DataType="model:ChoiceOption">
                                 <TextBlock Text="{Binding Label}" />
@@ -1136,7 +1136,7 @@
                             <TextBlock Text="{Binding FaqDialogSubtitle}" FontSize="11" Foreground="Gray" TextWrapping="Wrap" />
                         </StackPanel>
                         <ComboBox Grid.Column="2" ItemsSource="{Binding FaqLanguageOptions}"
-                                  SelectedItem="{Binding SelectedFaqLanguage, Mode=TwoWay}" Width="110" VerticalAlignment="Center">
+                                  SelectedItem="{Binding SelectedFaqLanguage, Mode=TwoWay}" Width="136" VerticalAlignment="Center">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate x:DataType="model:ChoiceOption">
                                     <TextBlock Text="{Binding Label}" />

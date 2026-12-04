@@ -17,8 +17,8 @@ type AppSettings() =
     /// <summary>自動更新の間隔秒数（既定値: 10秒）。</summary>
     member val RefreshIntervalSec = 10 with get, set
 
-    /// <summary>表示言語コード（既定値: "ja-JP"）。</summary>
-    member val Language = "ja-JP" with get, set
+    /// <summary>表示言語コード（既定値: OSのロケール設定から自動判定）。</summary>
+    member val Language = Localization.detectOsDefaultLanguage() with get, set
 
     /// <summary>アプリのテーマ（"System", "Light", "Dark"）。</summary>
     member val Theme = "System" with get, set
@@ -61,7 +61,11 @@ type AppSettings() =
                 if isNull settings then AppSettings()
                 else
                     settings.RefreshIntervalSec <- Math.Clamp(settings.RefreshIntervalSec, 1, 3600)
-                    settings.Language <- Localization.normalizeCode(settings.Language)
+                    settings.Language <-
+                        if String.IsNullOrWhiteSpace(settings.Language) then
+                            Localization.detectOsDefaultLanguage()
+                        else
+                            Localization.normalizeCode(settings.Language)
                     if settings.Theme <> "Light" && settings.Theme <> "Dark" then settings.Theme <- "System"
                     if isNull settings.ComposeProjects then settings.ComposeProjects <- ObservableCollection<ComposeProject>()
                     if isNull settings.SshConnections then settings.SshConnections <- ObservableCollection<SshConnection>()

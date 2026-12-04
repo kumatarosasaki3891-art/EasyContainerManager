@@ -9,7 +9,7 @@ type RuntimeSelectionWindow() as this =
     inherit Window()
 
     let runtimeSelected = Event<ContainerRuntime>()
-    let mutable currentLanguage = "ja-JP"
+    let mutable currentLanguage = Localization.detectOsDefaultLanguage()
     let mutable detectedRuntimes: ContainerRuntime list = []
 
     /// <summary>現在の言語設定に合わせてウィンドウタイトルおよび各ボタンのテキストを更新する。</summary>

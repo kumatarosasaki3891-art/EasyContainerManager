@@ -123,6 +123,9 @@ function Invoke-SapiSpeak($synth, $voice, $t) {
 try {
     $asTask = Get-WinRtSpeechReady
     $matchVoice = Find-WinRtVoice $exact $prefix
+    if (-not $matchVoice -and ($prefix -eq "tw" -or $prefix -eq "twi")) {
+        $matchVoice = Find-WinRtVoice "ak-gh" "ak"
+    }
     if ($matchVoice) {
         Invoke-WinRtSpeak $asTask $matchVoice $text
         $spoken = $true
@@ -134,6 +137,9 @@ if (-not $spoken) {
         Add-Type -AssemblyName System.Speech
         $s = New-Object System.Speech.Synthesis.SpeechSynthesizer
         $v = Find-SapiVoice $s $exact $prefix
+        if (-not $v -and ($prefix -eq "tw" -or $prefix -eq "twi")) {
+            $v = Find-SapiVoice $s "ak-gh" "ak"
+        }
         if ($v) {
             Invoke-SapiSpeak $s $v $text
             $spoken = $true
@@ -149,7 +155,7 @@ if (-not $spoken) {
 
     $asciiLetters = ([regex]::Matches($text, '[A-Za-z]')).Count
     $nonLatinScript = ([regex]::Matches($text, '[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0400-\u04ff]')).Count
-    $preferEnglish = (@("en", "fr", "de", "es", "it", "pt") -contains $prefix) -or ($asciiLetters -gt 0 -and $nonLatinScript -eq 0)
+    $preferEnglish = (@("en", "fr", "de", "es", "it", "pt", "tw", "twi", "ak", "aka") -contains $prefix) -or ($asciiLetters -gt 0 -and $nonLatinScript -eq 0)
 
     if ($preferEnglish -and $prefix -ne "en") {
         try {
