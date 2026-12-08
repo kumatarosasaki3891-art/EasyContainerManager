@@ -45,6 +45,7 @@ type MainWindow () as this =
 
         // トップバー操作
         onClick "RefreshButton" (fun viewModel -> viewModel.RefreshAsync() |> Async.StartImmediate)
+        onClick "DismissErrorBannerButton" (fun viewModel -> viewModel.DismissErrorBanner())
         onClick "DismissAlertBannerButton" (fun viewModel -> viewModel.DismissAlertBanner())
         onClick "SpeakAlertBannerButton" (fun viewModel -> viewModel.ToggleSpeakAlertBanner())
         onClick "RefreshAssistantButton" (fun viewModel -> viewModel.RefreshAssistantAsync() |> Async.StartImmediate)
@@ -100,7 +101,11 @@ type MainWindow () as this =
         onClick "RestartButton" (fun viewModel -> viewModel.RestartSelectedAsync() |> Async.StartImmediate)
         onClick "EnterContainerButton" (fun viewModel -> viewModel.EnterContainerAsync() |> Async.StartImmediate)
         onClick "HostTerminalButton" (fun viewModel -> viewModel.OpenHostTerminal())
-        onClick "RemoveContainerButton" (fun viewModel -> viewModel.RemoveSelectedContainerAsync() |> Async.StartImmediate)
+        onClick "RemoveContainerButton" (fun viewModel -> viewModel.RequestRemoveSelectedContainer())
+        onClick "CancelForceRemoveButton" (fun viewModel -> viewModel.CancelForceRemoveContainer())
+        onClick "ConfirmForceRemoveButton" (fun viewModel -> viewModel.ConfirmForceRemoveContainerAsync() |> Async.StartImmediate)
+        onClick "CloseOperationLogDetailXButton" (fun viewModel -> viewModel.CloseOperationLogDetail())
+        onClick "CloseOperationLogDetailButton" (fun viewModel -> viewModel.CloseOperationLogDetail())
         onClick "OpenInferenceDialogButton" (fun viewModel -> viewModel.OpenInferenceDialog())
         onClick "InferredServicesCardButton" (fun viewModel -> viewModel.OpenInferenceDialog())
         onClick "CloseInferenceDialogButton" (fun viewModel -> viewModel.CloseInferenceDialog())
@@ -182,21 +187,52 @@ type MainWindow () as this =
             | _ -> ()
         | _ -> ()
 
+    member private this.CopyTextToClipboardAsync(text: string, onCopied: unit -> unit) =
+        if not (String.IsNullOrWhiteSpace(text)) then
+            async {
+                try
+                    let top = TopLevel.GetTopLevel(this)
+                    if not (isNull top) && not (isNull top.Clipboard) then
+                        do! ClipboardExtensions.SetTextAsync(top.Clipboard, text) |> Async.AwaitTask
+                        onCopied ()
+                with _ -> ()
+            } |> Async.StartImmediate
+
     /// <summary>アシスタント推奨設定スニペットのコピーボタン押下時にクリップボードへ書き込む。</summary>
     member this.OnCopyAdviceSnippetClick(sender: obj, _: RoutedEventArgs) =
         match sender, this.DataContext with
         | :? Button as btn, (:? MainViewModel as viewModel) ->
             match btn.Tag with
-            | :? string as snippet when not (String.IsNullOrWhiteSpace(snippet)) ->
-                async {
-                    try
-                        let top = TopLevel.GetTopLevel(this)
-                        if not (isNull top) && not (isNull top.Clipboard) then
-                            do! ClipboardExtensions.SetTextAsync(top.Clipboard, snippet) |> Async.AwaitTask
-                            viewModel.NotifySnippetCopied()
-                    with _ -> ()
-                } |> Async.StartImmediate
+            | :? string as snippet ->
+                this.CopyTextToClipboardAsync(snippet, fun () -> viewModel.NotifySnippetCopied())
             | _ -> ()
+        | _ -> ()
+
+    /// <summary>操作履歴エントリのコピーボタン押下時にエラー内容と案内文をクリップボードへ書き込む。</summary>
+    member this.OnCopyOperationLogClick(sender: obj, _: RoutedEventArgs) =
+        match sender, this.DataContext with
+        | :? Button as btn, (:? MainViewModel as viewModel) ->
+            match btn.Tag with
+            | :? OperationLogDisplayItem as item ->
+                this.CopyTextToClipboardAsync(item.CopyPayload, fun () -> viewModel.NotifyOperationLogCopied())
+            | _ -> ()
+        | _ -> ()
+
+    /// <summary>操作履歴エントリの全文表示ボタン押下時に詳細モーダルを開く。</summary>
+    member this.OnExpandOperationLogClick(sender: obj, _: RoutedEventArgs) =
+        match sender, this.DataContext with
+        | :? Button as btn, (:? MainViewModel as viewModel) ->
+            match btn.Tag with
+            | :? OperationLogDisplayItem as item ->
+                viewModel.OpenOperationLogDetail(item)
+            | _ -> ()
+        | _ -> ()
+
+    /// <summary>操作履歴詳細モーダルのコピーボタン押下時に全文をクリップボードへ書き込む。</summary>
+    member this.OnCopyOperationLogDetailClick(_sender: obj, _: RoutedEventArgs) =
+        match this.DataContext with
+        | :? MainViewModel as viewModel ->
+            this.CopyTextToClipboardAsync(viewModel.OperationLogDetailCopyPayload, fun () -> viewModel.NotifyOperationLogCopied())
         | _ -> ()
 
     member private _.ScreenshotsDir() : string =

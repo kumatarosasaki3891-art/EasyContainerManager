@@ -4,9 +4,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app-icon.ico</ApplicationIcon>
-    <Version>1.3.1</Version>
-    <AssemblyVersion>1.3.1.0</AssemblyVersion>
-    <FileVersion>1.3.1.0</FileVersion>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
     <Product>簡単コンテナ管理</Product>
     <Company>佐々木熊太郎</Company>
   </PropertyGroup>
@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="AppVersion.fs" />
     <Compile Include="ViewModels\ViewModelBase.fs" />
     <Compile Include="Localization.fs" />
     <Compile Include="Models\ContainerStats.fs" />
@@ -64,7 +65,7 @@
 
   <Target Name="BuildMsix">
     <PropertyGroup>
-      <MsixVersion Condition="'$(MsixVersion)' == ''">1.3.1.0</MsixVersion>
+      <MsixVersion Condition="'$(MsixVersion)' == ''">1.4.0.0</MsixVersion>
       <MsixArchitectures Condition="'$(MsixArchitectures)' == ''">x64</MsixArchitectures>
     </PropertyGroup>
     <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\build-msix.ps1&quot; -Configuration $(Configuration) -Version $(MsixVersion) -Architectures $(MsixArchitectures)" />

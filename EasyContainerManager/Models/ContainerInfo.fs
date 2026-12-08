@@ -129,7 +129,10 @@ type ContainerInfo(id: string, initialName: string, initialStatus: string, initi
     member this.Status
         with get () = status
         and set value =
-            if this.SetProperty(&status, value) then this.OnPropertyChanged(nameof this.StatusLabel)
+            if this.SetProperty(&status, value) then
+                this.OnPropertyChanged(nameof this.StatusLabel)
+                this.OnPropertyChanged(nameof this.IsStopped)
+                this.OnPropertyChanged(nameof this.IsUnknownStatus)
 
     /// <summary>コンテナ作成元のイメージ名。</summary>
     member this.Image
@@ -284,6 +287,22 @@ type ContainerInfo(id: string, initialName: string, initialStatus: string, initi
         resources <- value
         this.OnPropertyChanged(nameof this.ResourceSummary)
         this.OnPropertyChanged(nameof this.ResourceBrush)
+    /// <summary>コンテナが停止状態（Exited / Created）かどうか。</summary>
+    member _.IsStopped =
+        not (isNull status)
+        && (status.StartsWith("Exited", StringComparison.OrdinalIgnoreCase)
+            || status.StartsWith("Created", StringComparison.OrdinalIgnoreCase))
+
+    /// <summary>コンテナが稼働中または再起動中（Up / Restarting）かどうか。</summary>
+    member _.IsRunningOrRestarting =
+        not (isNull status)
+        && (status.StartsWith("Up", StringComparison.OrdinalIgnoreCase)
+            || status.StartsWith("Restarting", StringComparison.OrdinalIgnoreCase))
+
+    /// <summary>コンテナ状態が「不明（Unknown）」かどうか。</summary>
+    member this.IsUnknownStatus =
+        not this.IsRunningOrRestarting && not this.IsStopped
+
     /// <summary>コンテナ状態文字列を現在の言語向けのアイコン付きラベルに変換する。</summary>
     member _.StatusLabel =
         if status.StartsWith("Up", StringComparison.OrdinalIgnoreCase) then Localization.translate languageCode "🟢 実行中" "🟢 Running"

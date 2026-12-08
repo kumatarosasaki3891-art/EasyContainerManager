@@ -1,5 +1,6 @@
 # EasyContainerManager（簡単コンテナ管理）
 
+[![Version](https://img.shields.io/badge/Version-1.4.0-0ea5e9)](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases/tag/linux-v1.4.0)
 [![Releases](https://img.shields.io/github/v/release/kumatarosasaki3891-art/EasyContainerManager?label=Linux%20Release&color=0284c7)](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases)
 [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Windows%2010%2F11-f97316)](https://apps.microsoft.com/detail/9NXWKWNKL8MT?hl=ja-jp&gl=JP&ocid=pdpshare)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -17,6 +18,16 @@
 
 - **🐧 Linux版 (Flatpakバンドル)**: [GitHub Releases](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases)（下記「Flatpak パッケージのビルド」および [FLATHUB_GUIDE.md](FLATHUB_GUIDE.md) からビルドも可能）
 - **🪟 Windows 10 / 11版**: [Microsoft Store から無料で入手](https://apps.microsoft.com/detail/9NXWKWNKL8MT?hl=ja-jp&gl=JP&ocid=pdpshare) / [紹介サイト](https://sites.google.com/view/kuma-applications/)（下記手順からソースビルド・MSIX パッケージ作成も可能です）
+
+---
+
+## 🆕 v1.4.0 の主な更新内容
+
+- **バージョン定義の共通化**: アプリ内バージョンを `1.4.0` フォールバック＋リモート定義優先表示に統一しました。
+- **操作履歴のエラー診断強化**: 失敗原因・対処案内の表示に加え、コピー機能と全文展開モーダルを追加しました。
+- **警告・エラーバナーの保持制御**: 自動更新中も上部のエラー／警告バナーを手動で閉じるまで保持するようにしました。
+- **不明状態コンテナの強制削除**: 状態不明コンテナに対して確認付きの強制削除（`rm -f`）を行えるようにしました。
+- **12 言語の初回 OS ロケール自動判定**: チュイ語（Asante Twi）を含む 12 言語で起動時の OS ロケール自動判定に対応しました。
 
 ---
 

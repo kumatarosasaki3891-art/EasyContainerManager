@@ -510,6 +510,15 @@ module ContainerCommand =
     /// <summary>コンテナ内で bash が利用可能か調べるコマンド引数を返す。</summary>
     let containerBashCheckArguments containerId = [ "exec"; containerId; "bash"; "-c"; "exit" ]
 
+    /// <summary>コンテナ操作（起動・停止・再起動・削除・強制削除）に対応する CLI 引数一覧を返す。</summary>
+    let containerActionArguments (action: string) (containerId: string) : string list =
+        match action with
+        | "起動" -> [ "start"; containerId ]
+        | "停止" -> [ "stop"; containerId ]
+        | "削除" -> [ "rm"; containerId ]
+        | "強制削除" -> [ "rm"; "-f"; containerId ]
+        | _ -> [ "restart"; containerId ]
+
     /// <summary>ローカル実行時に作業ディレクトリが存在するかを事前検証する。</summary>
     let validateLocalWorkingDirectory (isRemote: bool) (workingDirectory: string option) (directoryExists: string -> bool) : Result<unit, string> =
         match isRemote, workingDirectory with
@@ -818,15 +827,9 @@ type ContainerCli(?connection: SshConnection, ?runtime: ContainerRuntime) =
                 return Error (sprintf "コンテナ一覧を読み取れませんでした: %s" ex.Message)
     }
 
-    /// <summary>指定コンテナに対して起動・停止・再起動・削除のいずれかを実行する。</summary>
+    /// <summary>指定コンテナに対して起動・停止・再起動・削除・強制削除のいずれかを実行する。</summary>
     member _.RunContainerAction(action: string, containerId: string) =
-        let command =
-            match action with
-            | "起動" -> "start"
-            | "停止" -> "stop"
-            | "削除" -> "rm"
-            | _ -> "restart"
-        execute [ command; containerId ]
+        execute (ContainerCommand.containerActionArguments action containerId)
 
     /// <summary>コンテナ内で bash が実行可能かを確認する。</summary>
     member _.CheckContainerBash(containerId: string) =

@@ -30,17 +30,34 @@ module Localization =
             if atIdx >= 0 then s <- s.Substring(0, atIdx)
             s.Trim().Replace('_', '-')
 
-    let private tryIsJapaneseLocale (raw: string) : bool option =
+    let private tryMatchSupportedLocale (raw: string) : string option =
         let cleaned = stripLocaleModifiers raw
         if String.IsNullOrWhiteSpace(cleaned) then
             None
         else
             let lower = cleaned.ToLowerInvariant()
-            if lower = "c" || lower = "posix" then Some false
-            elif lower = "ja" || lower.StartsWith("ja-", StringComparison.Ordinal) then Some true
-            else Some false
+            let code =
+                if lower = "c" || lower = "posix" then "en-US"
+                elif lower = "tw" || lower.StartsWith("tw-", StringComparison.Ordinal) || lower = "twi"
+                     || lower = "ak" || lower.StartsWith("ak-", StringComparison.Ordinal) || lower = "aka"
+                     || lower = "twi (asante)" || lower = "🇬🇭 twi (asante)" then "tw"
+                elif lower = "ja" || lower.StartsWith("ja-", StringComparison.Ordinal) then "ja-JP"
+                elif lower = "en" || lower.StartsWith("en-", StringComparison.Ordinal) then "en-US"
+                elif lower = "zh-tw" || lower = "zh-hant" || lower.StartsWith("zh-hant-", StringComparison.Ordinal)
+                     || lower = "zh-hk" || lower = "zh-mo" then "zh-TW"
+                elif lower = "zh" || lower = "zh-cn" || lower = "zh-hans" || lower.StartsWith("zh-hans-", StringComparison.Ordinal)
+                     || lower = "zh-sg" || lower.StartsWith("zh-", StringComparison.Ordinal) then "zh-CN"
+                elif lower = "ko" || lower.StartsWith("ko-", StringComparison.Ordinal) then "ko-KR"
+                elif lower = "fr" || lower.StartsWith("fr-", StringComparison.Ordinal) then "fr-FR"
+                elif lower = "de" || lower.StartsWith("de-", StringComparison.Ordinal) then "de-DE"
+                elif lower = "es" || lower.StartsWith("es-", StringComparison.Ordinal) then "es-ES"
+                elif lower = "it" || lower.StartsWith("it-", StringComparison.Ordinal) then "it-IT"
+                elif lower = "pt" || lower.StartsWith("pt-", StringComparison.Ordinal) then "pt-BR"
+                elif lower = "ru" || lower.StartsWith("ru-", StringComparison.Ordinal) then "ru-RU"
+                else "en-US"
+            Some code
 
-    /// <summary>OS のロケール情報から初回起動時の既定言語（ja-JP または en-US）を判定する。</summary>
+    /// <summary>OS のロケール情報から初回起動時の既定言語（対応 12 言語、非対応時は en-US）を判定する。</summary>
     let detectDefaultLanguageFrom
         (isLinux: bool)
         (uiCultureName: string)
@@ -54,11 +71,11 @@ module Localization =
                 [ lcAll; lcMessages; lang; uiCultureName; cultureName ]
             else
                 [ uiCultureName; cultureName ]
-        match candidates |> List.tryPick tryIsJapaneseLocale with
-        | Some true -> "ja-JP"
-        | _ -> "en-US"
+        candidates
+        |> List.tryPick tryMatchSupportedLocale
+        |> Option.defaultValue "en-US"
 
-    /// <summary>現在の OS 言語設定から初回起動時の既定言語（ja-JP または en-US）を返す。</summary>
+    /// <summary>現在の OS 言語設定から初回起動時の既定言語を返す。</summary>
     let detectOsDefaultLanguage () : string =
         let getEnv name = try Environment.GetEnvironmentVariable(name) with _ -> null
         detectDefaultLanguageFrom
@@ -80,21 +97,8 @@ module Localization =
                 || String.Equals(name, trimmed, StringComparison.OrdinalIgnoreCase)) with
             | Some(code, _) -> code
             | None ->
-                let lower = (stripLocaleModifiers trimmed).ToLowerInvariant()
-                match lower with
-                | "tw" | "tw-gh" | "twi" | "ak" | "ak-gh" | "aka" | "twi (asante)" | "🇬🇭 twi (asante)" -> "tw"
-                | _ when lower = "ja" || lower.StartsWith("ja-", StringComparison.Ordinal) -> "ja-JP"
-                | _ when lower = "en" || lower.StartsWith("en-", StringComparison.Ordinal) -> "en-US"
-                | _ when lower = "zh-cn" || lower = "zh-hans" || lower = "zh-sg" -> "zh-CN"
-                | _ when lower = "zh-tw" || lower = "zh-hant" || lower = "zh-hk" || lower = "zh-mo" -> "zh-TW"
-                | _ when lower = "ko" || lower.StartsWith("ko-", StringComparison.Ordinal) -> "ko-KR"
-                | _ when lower = "fr" || lower.StartsWith("fr-", StringComparison.Ordinal) -> "fr-FR"
-                | _ when lower = "de" || lower.StartsWith("de-", StringComparison.Ordinal) -> "de-DE"
-                | _ when lower = "es" || lower.StartsWith("es-", StringComparison.Ordinal) -> "es-ES"
-                | _ when lower = "it" || lower.StartsWith("it-", StringComparison.Ordinal) -> "it-IT"
-                | _ when lower = "pt" || lower.StartsWith("pt-", StringComparison.Ordinal) -> "pt-BR"
-                | _ when lower = "ru" || lower.StartsWith("ru-", StringComparison.Ordinal) -> "ru-RU"
-                | _ -> "en-US"
+                tryMatchSupportedLocale trimmed
+                |> Option.defaultValue "en-US"
 
     /// <summary>言語コードに対応する表示名を返す。</summary>
     let displayName code =
@@ -574,7 +578,40 @@ module Localization =
         ]
 
     /// <summary>登録されているすべての翻訳テーブルを返す。</summary>
-    let private allMaps = [ v13DevScreenshotTranslations; v13AssistantAndTtsTranslations; v12AlertAndMobileTranslations; v12FaqTranslations; v12VolumeTranslations; operationLogTranslations; versionAndInfoTranslations; monitoringTranslations; connectionTranslations; translations ]
+    let private v14UxTranslations =
+        Map.ofList [
+            "コンテナ強制削除 (rm -f)", [| "コンテナ強制削除 (rm -f)"; "Force delete container (rm -f)"; "强制删除容器 (rm -f)"; "強制刪除容器 (rm -f)"; "컨테이너 강제 삭제 (rm -f)"; "Suppression forcée du conteneur (rm -f)"; "Container-Zwangslöschung (rm -f)"; "Forzar eliminación de contenedor (rm -f)"; "Eliminazione forzata container (rm -f)"; "Forçar exclusão do contêiner (rm -f)"; "Принудительное удаление контейнера (rm -f)"; "Hyɛ kɔntɛna yi fi hɔ (rm -f)" |]
+            "コピー", [| "コピー"; "Copy"; "复制"; "複製"; "복사"; "Copier"; "Kopieren"; "Copiar"; "Copia"; "Copiar"; "Копировать"; "Kɔpi" |]
+            "全文表示", [| "全文表示"; "Expand"; "展开全文"; "展開全文"; "전체 보기"; "Développer"; "Vollansicht"; "Ampliar"; "Espandi"; "Expandir"; "Развернуть"; "Trɛw mu" |]
+            "操作履歴の詳細", [| "操作履歴の詳細"; "Operation log details"; "操作日志详情"; "操作記錄詳細資訊"; "작업 기록 세부 정보"; "Détails du journal d’opération"; "Details zum Operationsprotokoll"; "Detalles del registro de operación"; "Dettagli registro operazione"; "Detalhes do histórico de operação"; "Подробности записи журнала"; "Dwumadi abakɔsɛm mu nsɛm" |]
+            "原因と対処方法", [| "原因と対処方法"; "Possible cause & how to fix"; "可能原因与解决方法"; "可能原因與解決方法"; "원인 및 해결 방법"; "Cause probable et solution"; "Mögliche Ursache & Behebung"; "Causa probable y solución"; "Possibile causa e soluzione"; "Possível causa e solução"; "Вероятная причина и решение"; "Deɛ ɛde bae ne sɛnea wɔsiesie no" |]
+            "エラーログ全文", [| "エラーログ全文"; "Full error log"; "完整错误日志"; "完整錯誤記錄"; "전체 오류 로그"; "Journal d’erreur complet"; "Vollständiges Fehlerprotokoll"; "Registro de error completo"; "Log errori completo"; "Log de erro completo"; "Полный текст ошибки"; "Mfomso lɔɔg no nyinaa" |]
+            "操作履歴をクリップボードにコピーしました。", [| "操作履歴をクリップボードにコピーしました。"; "Copied operation log to clipboard."; "已将操作日志复制到剪贴板。"; "已將操作記錄複製到剪貼簿。"; "작업 기록을 클립보드에 복사했습니다."; "Journal d’opération copié dans le presse-papiers."; "Operationsprotokoll in die Zwischenablage kopiert."; "Registro de operación copiado al portapapeles."; "Registro operazione copiato negli appunti."; "Histórico de operação copiado para a área de transferência."; "Запись журнала скопирована в буфер обмена."; "Wɔakɔpi dwumadi abakɔsɛm no akɔ klipbɔɔd so." |]
+            "エラーバナーを閉じる", [| "エラーバナーを閉じる"; "Dismiss error banner"; "关闭错误横幅"; "關閉錯誤橫幅"; "오류 배너 닫기"; "Fermer la bannière d’erreur"; "Fehlerbanner schließen"; "Cerrar aviso de error"; "Chiudi banner di errore"; "Fechar aviso de erro"; "Закрыть баннер ошибки"; "To mfomso banna no mu" |]
+            "不明状態のコンテナを強制削除", [| "不明状態のコンテナを強制削除"; "Force delete container in unknown state"; "强制删除状态未知的容器"; "強制刪除狀態不明的容器"; "알 수 없는 상태의 컨테이너 강제 삭제"; "Forcer la suppression du conteneur à l’état inconnu"; "Container mit unbekanntem Status zwangsweise löschen"; "Forzar eliminación de contenedor en estado desconocido"; "Forza eliminazione container in stato sconosciuto"; "Forçar exclusão de contêiner em estado desconhecido"; "Принудительно удалить контейнер с неизвестным состоянием"; "Hyɛ yi kɔntɛna a ne tebea nna adi fi hɔ" |]
+            "コンテナ「{0}」は状態が不明のため、強制削除（rm -f）を実行します。よろしいですか？", [| "コンテナ「{0}」は状態が不明のため、強制削除（rm -f）を実行します。よろしいですか？"; "Container \"{0}\" is in an unknown state. Run force remove (rm -f)?"; "容器“{0}”状态未知，将执行强制删除（rm -f）。确定继续吗？"; "容器「{0}」狀態不明，將執行強制刪除（rm -f）。確定繼續嗎？"; "컨테이너 \"{0}\"의 상태를 알 수 없어 강제 삭제(rm -f)를 실행합니다. 계속하시겠습니까?"; "Le conteneur « {0} » est dans un état inconnu. Forcer la suppression (rm -f) ?"; "Container „{0}“ hat einen unbekannten Status. Wirklich zwangsweise löschen (rm -f)?"; "El contenedor «{0}» tiene un estado desconocido. ¿Ejecutar eliminación forzada (rm -f)?"; "Il container \"{0}\" è in stato sconosciuto. Eseguire la rimozione forzata (rm -f)?"; "O contêiner \"{0}\" está em estado desconhecido. Executar remoção forçada (rm -f)?"; "Состояние контейнера «{0}» неизвестно. Выполнить принудительное удаление (rm -f)?"; "Kɔntɛna \"{0}\" tebea nna adi. Wobɛhyɛ ayi no afi hɔ (rm -f)?" |]
+            "強制削除 (rm -f)", [| "強制削除 (rm -f)"; "Force delete (rm -f)"; "强制删除 (rm -f)"; "強制刪除 (rm -f)"; "강제 삭제 (rm -f)"; "Forcer (rm -f)"; "Zwangsweise löschen (rm -f)"; "Forzar (rm -f)"; "Forza (rm -f)"; "Forçar (rm -f)"; "Удалить (rm -f)"; "Hyɛ yi fi hɔ (rm -f)" |]
+            "キャンセル", [| "キャンセル"; "Cancel"; "取消"; "取消"; "취소"; "Annuler"; "Abbrechen"; "Cancelar"; "Annulla"; "Cancelar"; "Отмена"; "Gyae" |]
+            "Compose プロバイダが見つかりません", [| "Compose プロバイダが見つかりません"; "Compose provider not found"; "未找到 Compose 提供程序"; "找不到 Compose 提供程式"; "Compose 공급자를 찾을 수 없습니다"; "Fournisseur Compose introuvable"; "Compose-Anbieter nicht gefunden"; "Proveedor de Compose no encontrado"; "Provider Compose non trovato"; "Provedor Compose não encontrado"; "Провайдер Compose не найден"; "Yɛanhu Compose adwumayɛni" |]
+            "docker compose プラグイン、podman-compose、または nerdctl compose 等の Compose プロバイダがインストールされ PATH に通っているか確認してください。", [| "docker compose プラグイン、podman-compose、または nerdctl compose 等の Compose プロバイダがインストールされ PATH に通っているか確認してください。"; "Verify that a Compose provider (docker compose plugin, podman-compose, or nerdctl compose) is installed and available on PATH."; "请确认已安装 Compose 提供程序（docker compose 插件、podman-compose 或 nerdctl compose）并已加入 PATH。"; "請確認已安裝 Compose 提供程式（docker compose 外掛程式、podman-compose 或 nerdctl compose）並已加入 PATH。"; "docker compose 플러그인, podman-compose 또는 nerdctl compose 등의 Compose 공급자가 설치되어 PATH에 등록되어 있는지 확인하세요."; "Vérifiez qu’un fournisseur Compose (plugin docker compose, podman-compose ou nerdctl compose) est installé et dans le PATH."; "Prüfen Sie, ob ein Compose-Anbieter (docker compose Plugin, podman-compose oder nerdctl compose) installiert und im PATH ist."; "Compruebe que un proveedor Compose (plugin docker compose, podman-compose o nerdctl compose) esté instalado y en el PATH."; "Verifica che un provider Compose (plugin docker compose, podman-compose o nerdctl compose) sia installato e nel PATH."; "Verifique se um provedor Compose (plugin docker compose, podman-compose ou nerdctl compose) está instalado e no PATH."; "Убедитесь, что провайдер Compose (плагин docker compose, podman-compose или nerdctl compose) установлен и добавлен в PATH."; "Hwɛ sɛ wɔde Compose adwumayɛni bi (docker compose plugin, podman-compose, anaa nerdctl compose) asi so na ɛwɔ PATH mu." |]
+            "アクセス権限が不足しています", [| "アクセス権限が不足しています"; "Insufficient permissions"; "访问权限不足"; "存取權限不足"; "접근 권한 부족"; "Autorisations insuffisantes"; "Unzureichende Berechtigungen"; "Permisos insuficientes"; "Autorizzazioni insufficienti"; "Permissões insuficientes"; "Недостаточно прав доступа"; "Kwan a wode yɛ adwuma nni hɔ" |]
+            "現在のユーザーが docker グループに所属しているか、またはコンテナエンジンのソケットへのアクセス権限があるか確認してください。", [| "現在のユーザーが docker グループに所属しているか、またはコンテナエンジンのソケットへのアクセス権限があるか確認してください。"; "Check that the current user belongs to the docker group or has permission to access the container engine socket."; "请检查当前用户是否已加入 docker 组，或是否具备容器引擎套接字的访问权限。"; "請檢查目前使用者是否已加入 docker 群組，或是否具備容器引擎通訊端的存取權限。"; "현재 사용자가 docker 그룹에 속해 있거나 컨테이너 엔진 소켓에 대한 접근 권한이 있는지 확인하세요."; "Vérifiez que l’utilisateur appartient au groupe docker ou dispose des droits d’accès au socket du moteur."; "Prüfen Sie, ob der Benutzer zur Gruppe docker gehört oder Zugriff auf den Socket der Container-Engine hat."; "Compruebe si el usuario pertenece al grupo docker o tiene permiso para acceder al socket del motor."; "Verifica che l’utente appartenga al gruppo docker o abbia accesso al socket del motore dei container."; "Verifique se o usuário pertence ao grupo docker ou tem permissão para o socket do mecanismo."; "Проверьте, состоит ли пользователь в группе docker и есть ли доступ к сокету движка контейнеров."; "Hwɛ sɛ dwumadini yi wɔ docker kuw no mu anaa ɔwɔ kwan sɛ ɔkɔ kɔntɛna ɛngyin sɔkɛt no mu." |]
+            "コンテナエンジンに接続できません", [| "コンテナエンジンに接続できません"; "Cannot connect to container engine"; "无法连接到容器引擎"; "無法連線到容器引擎"; "컨테이너 엔진에 연결할 수 없습니다"; "Connexion au moteur impossible"; "Keine Verbindung zur Container-Engine"; "No se puede conectar al motor"; "Impossibile connettersi al motore"; "Sem conexão com o mecanismo"; "Нет подключения к движку контейнеров"; "Entumi nka kɔntɛna ɛngyin no ho" |]
+            "Docker Desktop・Docker Engine・Podman machine または containerd サービスが起動しているか確認してください。", [| "Docker Desktop・Docker Engine・Podman machine または containerd サービスが起動しているか確認してください。"; "Ensure Docker Desktop, Docker Engine, Podman machine, or the containerd service is running."; "请确认 Docker Desktop、Docker Engine、Podman machine 或 containerd 服务正在运行。"; "請確認 Docker Desktop、Docker Engine、Podman machine 或 containerd 服務正在執行。"; "Docker Desktop, Docker Engine, Podman machine 또는 containerd 서비스가 실행 중인지 확인하세요."; "Assurez-vous que Docker Desktop, Docker Engine, Podman machine ou le service containerd est démarré."; "Stellen Sie sicher, dass Docker Desktop, Docker Engine, Podman machine oder der containerd-Dienst läuft."; "Asegúrese de que Docker Desktop, Docker Engine, Podman machine o el servicio containerd esté en ejecución."; "Assicurati che Docker Desktop, Docker Engine, Podman machine o il servizio containerd sia avviato."; "Certifique-se de que o Docker Desktop, Docker Engine, Podman machine ou o serviço containerd esteja em execução."; "Убедитесь, что Docker Desktop, Docker Engine, Podman machine или служба containerd запущены."; "Hwɛ sɛ Docker Desktop, Docker Engine, Podman machine, anaa containerd dwuma no reyɛ adwuma." |]
+            "ポートが既に使用されています", [| "ポートが既に使用されています"; "Port is already in use"; "端口已被占用"; "連接埠已被佔用"; "포트가 이미 사용 중입니다"; "Le port est déjà utilisé"; "Port wird bereits verwendet"; "El puerto ya está en uso"; "La porta è già in uso"; "A porta já está em uso"; "Порт уже используется"; "Obi de pɔɔt no redi dwuma dedaw" |]
+            "指定されたホストポートが他のコンテナやアプリで使用中です。競合するプロセスを停止するか公開ポート番号を変更してください。", [| "指定されたホストポートが他のコンテナやアプリで使用中です。競合するプロセスを停止するか公開ポート番号を変更してください。"; "The requested host port is used by another container or application. Stop the conflicting process or change the published port."; "指定的主机端口正被其他容器或应用占用。请停止冲突进程或更改公开端口号。"; "指定的主機連接埠正被其他容器或應用程式佔用。請停止衝突程序或變更公開連接埠號碼。"; "지정한 호스트 포트를 다른 컨테이너나 앱이 사용 중입니다. 충돌하는 프로세스를 중지하거나 공개 포트를 변경하세요."; "Le port hôte demandé est occupé par un autre conteneur ou une application. Arrêtez-le ou changez le port publié."; "Der angeforderte Host-Port wird bereits von einem anderen Container oder Programm belegt. Stoppen Sie den Prozess oder ändern Sie den Port."; "El puerto de host indicado está siendo usado por otro contenedor o aplicación. Deténgalo o cambie el puerto publicado."; "La porta host richiesta è già occupata da un altro container o app. Arresta il processo o cambia la porta pubblicata."; "A porta de host solicitada está em uso por outro contêiner ou aplicativo. Pare o processo ou altere a porta publicada."; "Указанный порт хоста занят другим контейнером или приложением. Остановите его или измените публикуемый порт."; "Kɔntɛna anaa dwumadi foforɔ de hɔɔst pɔɔt no redi dwuma. Gyina saa dwumadi no anaa sesa pɔɔt nɔma no." |]
+            "実行中または状態の不整合により削除できません", [| "実行中または状態の不整合により削除できません"; "Cannot remove running or inconsistent container"; "容器正在运行或状态异常，无法删除"; "容器正在執行或狀態異常，無法刪除"; "실행 중이거나 상태 불일치로 삭제할 수 없습니다"; "Suppression impossible : conteneur actif ou état incohérent"; "Entfernen nicht möglich: Container läuft oder inkonsistent"; "No se puede eliminar un contenedor en ejecución o inconsistente"; "Impossibile rimuovere un container attivo o incoerente"; "Não é possível remover contêiner em execução ou inconsistente"; "Невозможно удалить запущенный или повреждённый контейнер"; "Entumi nyi kɔntɛna a ɛreyɛ adwuma anaa ne tebea asɛe mfi hɔ" |]
+            "コンテナを先に停止するか、状態が不明なコンテナの場合は確認ダイアログから強制削除（rm -f）を実行してください。", [| "コンテナを先に停止するか、状態が不明なコンテナの場合は確認ダイアログから強制削除（rm -f）を実行してください。"; "Stop the container first, or use Force delete (rm -f) from the confirmation prompt if its state is unknown."; "请先停止容器；若容器状态未知，请在确认对话框中执行强制删除（rm -f）。"; "請先停止容器；若容器狀態不明，請在確認對話方塊中執行強制刪除（rm -f）。"; "먼저 컨테이너를 중지하거나 상태가 알 수 없음인 경우 확인 대화상자에서 강제 삭제(rm -f)를 실행하세요."; "Arrêtez d’abord le conteneur ou utilisez la suppression forcée (rm -f) si son état est inconnu."; "Stoppen Sie zuerst den Container oder nutzen Sie bei unbekanntem Status die Zwangslöschung (rm -f)."; "Detenga primero el contenedor o use eliminación forzada (rm -f) si su estado es desconocido."; "Arresta prima il container o usa l’eliminazione forzata (rm -f) se lo stato è sconosciuto."; "Pare o contêiner primeiro ou use a exclusão forçada (rm -f) se o estado for desconhecido."; "Сначала остановите контейнер или используйте принудительное удаление (rm -f), если состояние неизвестно."; "Di kan gyina kɔntɛna no, anaa fa Hyɛ yi fi hɔ (rm -f) di dwuma sɛ ne tebea nna adi a." |]
+            "SSH 接続・認証エラー", [| "SSH 接続・認証エラー"; "SSH connection or authentication error"; "SSH 连接或认证错误"; "SSH 連線或驗證錯誤"; "SSH 연결 또는 인증 오류"; "Erreur de connexion ou d’authentification SSH"; "SSH-Verbindungs- oder Authentifizierungsfehler"; "Error de conexión o autenticación SSH"; "Errore di connessione o autenticazione SSH"; "Erro de conexão ou autenticação SSH"; "Ошибка подключения или аутентификации SSH"; "SSH nkitahodi anaa gyidie mfomso" |]
+            "ターミナルから対象ホストへ手動 SSH 接続して known_hosts に登録し、秘密鍵または ssh-agent の設定を確認してください。", [| "ターミナルから対象ホストへ手動 SSH 接続して known_hosts に登録し、秘密鍵または ssh-agent の設定を確認してください。"; "Connect manually via SSH from your terminal to add the host to known_hosts, and check your private key or ssh-agent."; "请先从终端手动 SSH 连接到目标主机以写入 known_hosts，并检查私钥或 ssh-agent 设置。"; "請先從終端機手動 SSH 連線至目標主機以寫入 known_hosts，並檢查私鑰或 ssh-agent 設定。"; "터미널에서 대상 호스트로 수동 SSH 연결하여 known_hosts에 등록하고 개인 키 또는 ssh-agent를 확인하세요."; "Connectez-vous manuellement en SSH depuis le terminal pour enregistrer l’hôte dans known_hosts et vérifiez votre clé ou ssh-agent."; "Verbinden Sie sich manuell per SSH im Terminal, um den Host in known_hosts einzutragen, und prüfen Sie Schlüssel bzw. ssh-agent."; "Conéctese manualmente por SSH desde la terminal para registrarlo en known_hosts y revise su clave privada o ssh-agent."; "Connettiti manualmente via SSH dal terminale per aggiungerlo a known_hosts e controlla chiave privata o ssh-agent."; "Conecte-se manualmente via SSH no terminal para registrar em known_hosts e verifique a chave privada ou ssh-agent."; "Подключитесь вручную по SSH из терминала для добавления в known_hosts и проверьте закрытый ключ или ssh-agent."; "Di kan fa tɛɛminal kɔ hɔɔst no so wɔ SSH mu de ka known_hosts ho, na hwɛ wo kokoam safoa anaa ssh-agent mu." |]
+            "コマンドがタイムアウトしました", [| "コマンドがタイムアウトしました"; "Command timed out"; "命令执行超时"; "指令執行逾時"; "명령 시간 초과"; "Délai d’exécution dépassé"; "Zeitüberschreitung beim Befehl"; "Tiempo de espera agotado"; "Timeout del comando"; "Tempo limite do comando esgotado"; "Превышено время ожидания команды"; "Ahyɛde no bere atwam" |]
+            "コンテナエンジンまたはネットワークの応答が遅延しています。エンジンの負荷状態や接続先ホストの疎通を確認してください。", [| "コンテナエンジンまたはネットワークの応答が遅延しています。エンジンの負荷状態や接続先ホストの疎通を確認してください。"; "The container engine or network responded too slowly. Check engine load and remote host reachability."; "容器引擎或网络响应过慢。请检查引擎负载及远程主机连通性。"; "容器引擎或網路回應過慢。請檢查引擎負載與遠端主機連線狀態。"; "컨테이너 엔진 또는 네트워크 응답이 지연되고 있습니다. 엔진 부하와 대상 호스트 연결을 확인하세요."; "Le moteur de conteneurs ou le réseau répond trop lentement. Vérifiez la charge et la joignabilité de l’hôte."; "Die Container-Engine oder das Netzwerk antwortet zu langsam. Prüfen Sie Auslastung und Erreichbarkeit."; "El motor de contenedores o la red responden demasiado lento. Revise la carga y la conectividad."; "Il motore dei container o la rete risponde troppo lentamente. Controlla il carico e la raggiungibilità dell’host."; "O mecanismo de contêineres ou a rede demorou a responder. Verifique a carga e a conectividade do host."; "Движок контейнеров или сеть отвечают слишком медленно. Проверьте нагрузку и доступность хоста."; "Kɔntɛna ɛngyin anaa nɛtwɛɛk no mmuae kyɛ dodo. Hwɛ ɛngyin no adwuma ne hɔɔst nkitahodi mu." |]
+            "イメージが見つからないか取得権限がありません", [| "イメージが見つからないか取得権限がありません"; "Image not found or pull unauthorized"; "未找到镜像或无权拉取"; "找不到映像或無權下載"; "이미지를 찾을 수 없거나 가져오기 권한이 없습니다"; "Image introuvable ou téléchargement non autorisé"; "Image nicht gefunden oder Pull nicht autorisiert"; "Imagen no encontrada o sin permiso de descarga"; "Immagine non trovata o pull non autorizzato"; "Imagem não encontrada ou sem permissão de download"; "Образ не найден или нет прав на загрузку"; "Yɛanhu mfonini no anaa wonni kwan sɛ wotwe ba" |]
+            "イメージ名・タグの綴りを確認し、プライベートレジストリの場合は事前に CLI でログインしてください。", [| "イメージ名・タグの綴りを確認し、プライベートレジストリの場合は事前に CLI でログインしてください。"; "Verify the image name and tag, and sign in via the CLI beforehand if using a private registry."; "请检查镜像名称和标签拼写；若为私有仓库，请先通过 CLI 登录。"; "請檢查映像名稱與標籤拼寫；若為私有登錄檔，請先透過 CLI 登入。"; "이미지 이름과 태그 철자를 확인하고, 비공개 레지스트리인 경우 먼저 CLI로 로그인하세요."; "Vérifiez le nom et le tag de l’image, et connectez-vous via le CLI si le registre est privé."; "Prüfen Sie Image-Name und Tag und melden Sie sich bei privaten Registries zuvor per CLI an."; "Verifique el nombre y la etiqueta de la imagen, e inicie sesión por CLI si es un registro privado."; "Verifica nome e tag dell’immagine ed effettua prima l’accesso da CLI se il registry è privato."; "Verifique o nome e a tag da imagem e faça login pela CLI antes se o registro for privado."; "Проверьте имя и тег образа; для приватного реестра предварительно выполните вход через CLI."; "Hwɛ mfonini din ne ahyɛnsode nkyerɛwde mu, na di kan kɔ mu wɔ CLI mu sɛ ɛyɛ kokoam koraabea a." |]
+        ]
+
+    /// <summary>登録されているすべての翻訳テーブルを返す。</summary>
+    let private allMaps = [ v14UxTranslations; v13DevScreenshotTranslations; v13AssistantAndTtsTranslations; v12AlertAndMobileTranslations; v12FaqTranslations; v12VolumeTranslations; operationLogTranslations; versionAndInfoTranslations; monitoringTranslations; connectionTranslations; translations ]
 
     /// <summary>登録されているすべての翻訳キーを返す。</summary>
     let allKeys =

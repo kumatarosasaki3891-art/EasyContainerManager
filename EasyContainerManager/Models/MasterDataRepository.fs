@@ -5,6 +5,7 @@ open System.IO
 open System.Net.Http
 open System.Text.Json
 open Microsoft.Data.Sqlite
+open EasyContainerManager
 
 /// <summary>定義データのメタ情報レコード（取得日時・鮮度表示用）。</summary>
 type MasterMetaRecord = {
@@ -89,7 +90,7 @@ type MasterDataRepository private () =
 
     static let httpClient =
         let client = new HttpClient(Timeout = TimeSpan.FromSeconds(10.0))
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("EasyContainerManager/1.2")
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(sprintf "EasyContainerManager/%s" AppVersion.current)
         client
 
     // 初回起動・オフライン時用バンドルスナップショット（ビルド時デフォルト）
@@ -215,14 +216,14 @@ type MasterDataRepository private () =
   ]
 }"""
 
-    static let bundledAppsJson = """{
+    static let bundledAppsJsonTemplate = """{
   "schemaVersion": 1,
-  "updatedAt": "2026-11-24T00:00:00Z",
+  "updatedAt": "2026-12-06T00:00:00Z",
   "apps": [
     {
       "id": "simple-docker-manager",
       "displayName": "簡単コンテナ管理",
-      "latest": "1.2.0",
+      "latest": "__APP_VERSION__",
       "storeUrl": "https://sites.google.com/view/kuma-applications/"
     },
     {
@@ -233,6 +234,9 @@ type MasterDataRepository private () =
     }
   ]
 }"""
+
+    static let bundledAppsJson =
+        bundledAppsJsonTemplate.Replace("__APP_VERSION__", AppVersion.FallbackVersion)
 
     static let loadBundledAsset (fileName: string) (fallbackJson: string) =
         try
@@ -398,6 +402,20 @@ type MasterDataRepository private () =
         | :? int32 as n -> n > 0
         | _ -> false
 
+    static let hasNonEmptyFetchedAt (connection: SqliteConnection) (key: string) =
+        use cmd = new SqliteCommand("SELECT fetched_at FROM master_meta WHERE key = @key;", connection)
+        cmd.Parameters.AddWithValue("@key", key) |> ignore
+        match cmd.ExecuteScalar() with
+        | :? string as s -> not (String.IsNullOrWhiteSpace(s))
+        | _ -> false
+
+    static let hasBundledAppFallbackVersion (connection: SqliteConnection) (appId: string) (expectedLatest: string) =
+        use cmd = new SqliteCommand("SELECT latest FROM master_apps WHERE id = @id;", connection)
+        cmd.Parameters.AddWithValue("@id", appId) |> ignore
+        match cmd.ExecuteScalar() with
+        | :? string as s -> String.Equals(s.Trim(), expectedLatest, StringComparison.OrdinalIgnoreCase)
+        | _ -> false
+
     /// <summary>定義データ用 GitHub Raw URL 定数。</summary>
     static member EnginesUrl = enginesUrl
     static member RuntimesUrl = runtimesUrl
@@ -419,7 +437,9 @@ type MasterDataRepository private () =
             if not (hasMetaKey connection runtimesMetaKey) then
                 let json = loadBundledAsset "runtimes.json" bundledRuntimesJson
                 MasterDataRepository.ImportRuntimesJson(json, "") |> ignore
-            if not (hasMetaKey connection appsMetaKey) then
+            if not (hasMetaKey connection appsMetaKey)
+               || (not (hasNonEmptyFetchedAt connection appsMetaKey)
+                   && not (hasBundledAppFallbackVersion connection "simple-docker-manager" AppVersion.FallbackVersion)) then
                 let json = loadBundledAsset "apps.json" bundledAppsJson
                 MasterDataRepository.ImportAppsJson(json, "") |> ignore
         with _ -> ()
@@ -841,3 +861,19 @@ type MasterDataRepository private () =
     static member TryGetApp(appId: string, snapshot: MasterDataSnapshot) : MasterAppRecord option =
         snapshot.Apps
         |> List.tryFind (fun a -> String.Equals(a.Id, appId, StringComparison.OrdinalIgnoreCase))
+
+    /// <summary>apps.json がリモート（kuma-master-data）から取得済みかどうかを返す。</summary>
+    static member HasRemoteFetchedApps(snapshot: MasterDataSnapshot) : bool =
+        match Map.tryFind appsMetaKey snapshot.Meta with
+        | Some meta -> not (String.IsNullOrWhiteSpace(meta.FetchedAt))
+        | None -> false
+
+    /// <summary>リモート取得済みの最新アプリバージョンを返す（未取得時は None）。</summary>
+    static member TryGetRemoteLatestAppVersion(appId: string, snapshot: MasterDataSnapshot) : string option =
+        if not (MasterDataRepository.HasRemoteFetchedApps(snapshot)) then
+            None
+        else
+            MasterDataRepository.TryGetApp(appId, snapshot)
+            |> Option.bind (fun app ->
+                if String.IsNullOrWhiteSpace(app.Latest) then None
+                else Some(app.Latest.Trim()))

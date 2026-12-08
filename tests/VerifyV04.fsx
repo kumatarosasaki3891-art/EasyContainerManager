@@ -1,6 +1,7 @@
 #r "nuget: Avalonia, 12.1.5"
 #r "nuget: CommunityToolkit.Mvvm, 8.4.2"
 #r "nuget: Microsoft.Data.Sqlite, 11.0.0"
+#load "../EasyContainerManager/AppVersion.fs"
 #load "../EasyContainerManager/Localization.fs"
 #load "../EasyContainerManager/Models/ContainerStats.fs"
 #load "../EasyContainerManager/Models/ContainerInfo.fs"

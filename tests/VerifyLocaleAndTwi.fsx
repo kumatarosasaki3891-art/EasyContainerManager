@@ -1,6 +1,7 @@
 #r "nuget: Avalonia, 12.1.5"
 #r "nuget: CommunityToolkit.Mvvm, 8.4.2"
 #r "nuget: Microsoft.Data.Sqlite, 11.0.0"
+#load "../EasyContainerManager/AppVersion.fs"
 #load "../EasyContainerManager/Localization.fs"
 #load "../EasyContainerManager/Models/ContainerStats.fs"
 #load "../EasyContainerManager/Models/ContainerInfo.fs"
@@ -71,14 +72,21 @@ try
     check "Linux LANG=C.UTF-8 or POSIX defaults to en-US" (
         Localization.detectDefaultLanguageFrom true "" "" "" "" "C.UTF-8" = "en-US"
         && Localization.detectDefaultLanguageFrom true "" "" "" "" "POSIX" = "en-US")
-    check "Linux non-Japanese locale (fr_FR.UTF-8) defaults to en-US" (
-        Localization.detectDefaultLanguageFrom true "fr-FR" "fr-FR" "" "" "fr_FR.UTF-8" = "en-US")
+    check "Linux supported non-Japanese locale (fr_FR.UTF-8) detects fr-FR" (
+        Localization.detectDefaultLanguageFrom true "en-US" "en-US" "" "" "fr_FR.UTF-8" = "fr-FR")
+    check "Linux unsupported locale (vi_VN.UTF-8) defaults to en-US" (
+        Localization.detectDefaultLanguageFrom true "vi-VN" "vi-VN" "" "" "vi_VN.UTF-8" = "en-US")
+    check "Linux ak_GH.UTF-8 detects tw (Twi)" (
+        Localization.detectDefaultLanguageFrom true "" "" "" "" "ak_GH.UTF-8" = "tw")
     check "Linux falls back to CurrentUICulture ja-JP when env vars empty" (
         Localization.detectDefaultLanguageFrom true "ja-JP" "en-US" "" "" "" = "ja-JP")
     check "Windows CurrentUICulture ja-JP detects ja-JP" (
         Localization.detectDefaultLanguageFrom false "ja-JP" "en-US" "" "" "" = "ja-JP")
-    check "Windows non-Japanese CurrentUICulture (de-DE, en-US, invariant) defaults to en-US" (
-        Localization.detectDefaultLanguageFrom false "de-DE" "ja-JP" "" "" "" = "en-US"
+    check "Windows supported non-Japanese CurrentUICulture (de-DE, zh-TW, tw-GH) detects itself and unsupported (sv-SE) defaults to en-US" (
+        Localization.detectDefaultLanguageFrom false "de-DE" "ja-JP" "" "" "" = "de-DE"
+        && Localization.detectDefaultLanguageFrom false "zh-TW" "en-US" "" "" "" = "zh-TW"
+        && Localization.detectDefaultLanguageFrom false "tw-GH" "en-US" "" "" "" = "tw"
+        && Localization.detectDefaultLanguageFrom false "sv-SE" "ja-JP" "" "" "" = "en-US"
         && Localization.detectDefaultLanguageFrom false "en-US" "en-US" "" "" "" = "en-US"
         && Localization.detectDefaultLanguageFrom false "" "" "" "" "" = "en-US")
 

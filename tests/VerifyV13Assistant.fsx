@@ -1,6 +1,7 @@
 #r "nuget: Avalonia, 12.1.5"
 #r "nuget: CommunityToolkit.Mvvm, 8.4.2"
 #r "nuget: Microsoft.Data.Sqlite, 11.0.0"
+#load "../EasyContainerManager/AppVersion.fs"
 #load "../EasyContainerManager/Localization.fs"
 #load "../EasyContainerManager/Models/ContainerStats.fs"
 #load "../EasyContainerManager/Models/ContainerInfo.fs"
@@ -380,7 +381,7 @@ Build Cache     3         0         500MB     500MB"""
         && snapResp.Contains("\"headroomText\"")
         && headroomJson = "あと約 12 台")
 
-    // 12. MainViewModel end-to-end with mock hostResourceFetcher & speechSpeaker + version 1.3.1
+    // 12. MainViewModel end-to-end with mock hostResourceFetcher & speechSpeaker + current AppVersion
     let mutable spokenLog : (string * string * string) list = []
     use vm =
         new MainViewModel(
@@ -395,13 +396,13 @@ Build Cache     3         0         500MB     500MB"""
         )
     vm.RefreshAsync() |> Async.RunSynchronously
     vm.ToggleSpeakAssistant()
-    check "MainViewModel evaluates Assistant, toggles TTS, and reports v1.3.1" (
+    check (sprintf "MainViewModel evaluates Assistant, toggles TTS, and reports v%s" AppVersion.FallbackVersion) (
         vm.HasAssistantReport
         && vm.AssistantHeadroomValueText.Contains("12")
         && vm.IsSpeaking
         && vm.ActiveSpeechKey = "assistant:summary"
         && spokenLog.Length = 1
-        && vm.CurrentAppVersionText.Contains("1.3.1"))
+        && vm.CurrentAppVersionText.Contains(AppVersion.FallbackVersion))
 
     // 13. Localized Assistant evaluation & SpeechSummary across zh-CN / ko-KR / fr-FR
     let pressureHost =

@@ -3,7 +3,7 @@ param(
     [string]$Configuration = "Release",
 
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')]
-    [string]$Version = "1.3.1.0",
+    [string]$Version = "1.4.0.0",
 
     [ValidateSet("x64", "arm64", "x86")]
     [string[]]$Architectures = @("x64"),

@@ -190,6 +190,10 @@ type MainViewModel(
     let mutable currentVersionFindings: DiagnosticFinding list = []
     let mutable selectedContainerOperationLogs: OperationLogEntry list = []
     let mutable selectedComposeOperationLogs: OperationLogEntry list = []
+    let mutable isOperationLogDetailDialogOpen = false
+    let mutable selectedOperationLogDetail: OperationLogDisplayItem option = None
+    let mutable isForceRemoveDialogOpen = false
+    let mutable pendingForceRemoveContainer: ContainerInfo option = None
     let mutable masterDataSnapshot = MasterDataRepository.GetSnapshot()
     let mutable isInfoDialogOpen = false
     let mutable isUpdatingMasterData = false
@@ -200,13 +204,7 @@ type MainViewModel(
     let currentAppVersion =
         match appVersionOverride with
         | Some v when not (String.IsNullOrWhiteSpace v) -> v.Trim()
-        | _ ->
-            let asm = typeof<MainViewModel>.Assembly
-            if asm.GetName().Name = "EasyContainerManager" then
-                let v = asm.GetName().Version
-                if isNull v then "1.3.1" else sprintf "%d.%d.%d" v.Major v.Minor (max 0 v.Build)
-            else
-                "1.3.1"
+        | _ -> AppVersion.current
     let postOnUI action =
         if isNull Dispatcher.UIThread then action()
         else
@@ -302,6 +300,7 @@ type MainViewModel(
                     this.NotifyProperty(nameof this.HasPortCandidates)
                     this.NotifyProperty(nameof this.PortCandidatesTexts)
                     this.NotifyProperty(nameof this.HasNoInferenceCandidates)
+                    this.NotifyProperty(nameof this.CanRemoveContainer)
                     this.NotifyDiagnosticsProperties()
             | Some _ ->
                 this.SelectedContainer <- null
@@ -490,7 +489,7 @@ type MainViewModel(
     }
 
     /// <summary>選択中接続先のコンテナエンジン疎通を確認し、切断時は一覧をクリアする。</summary>
-    let refreshDockerEngineStatus () = async {
+    let refreshDockerEngineStatus (preserveErrorOnOk: bool) = async {
         let! result =
             match connectionChecker with
             | Some checker -> checker()
@@ -508,7 +507,8 @@ type MainViewModel(
             | None -> ()
         match result with
         | Ok () ->
-            this.SetConnectionDetails("")
+            if not preserveErrorOnOk then
+                this.SetConnectionDetails("")
             this.SetDockerDesktopState("running")
             return true
         | Error(state, details) ->
@@ -605,7 +605,7 @@ type MainViewModel(
     }
 
     /// <summary>ダッシュボード全体（接続状態・コンテナ・イメージ・ボリューム・Compose・統計）を一括更新する。</summary>
-    let refreshDashboard includeImages = async {
+    let refreshDashboard includeImages isAutoRefresh = async {
         if not refreshing then
             refreshing <- true
             let completion = System.Threading.Tasks.TaskCompletionSource<unit>(System.Threading.Tasks.TaskCreationOptions.RunContinuationsAsynchronously)
@@ -615,7 +615,7 @@ type MainViewModel(
             this.NotifyActivity()
             try
                 let wasConnected = dockerDesktopState = "running"
-                let! connected = refreshDockerEngineStatus()
+                let! connected = refreshDockerEngineStatus (isAutoRefresh && isErrorStatus)
                 if connected then
                     let! containersOk = refreshCore()
                     let! imagesOk =
@@ -633,13 +633,14 @@ type MainViewModel(
                         else async.Return true
                     this.PushMobileSnapshotIfRunning()
                     if containersOk && imagesOk && volumesOk && composeOk && statsOk && assistantOk then
-                        match pendingRefreshStatus with
-                        | Some msg -> this.ShowStatus(msg)
-                        | None -> this.ClearErrorStatus()
-                        this.SetConnectionDetails("")
+                        if not (isAutoRefresh && isErrorStatus) then
+                            match pendingRefreshStatus with
+                            | Some msg -> this.ShowStatus(msg)
+                            | None -> this.ClearErrorStatus()
+                            this.SetConnectionDetails("")
                 elif connectionId = "local" && localComposeRuntime <> runtime then
                     let! composeOk = refreshComposeStatuses()
-                    if composeOk then
+                    if composeOk && not (isAutoRefresh && isErrorStatus) then
                         this.ClearErrorStatus()
             finally
                 try
@@ -660,7 +661,7 @@ type MainViewModel(
         | None -> ()
     }
 
-    /// <summary>選択中のコンテナに対して起動・停止・再起動・削除を実行する。</summary>
+    /// <summary>選択中のコンテナに対して起動・停止・再起動・削除・強制削除を実行する。</summary>
     let runAction action = async {
         match selectedContainer with
         | null -> ()
@@ -675,9 +676,9 @@ type MainViewModel(
                 | None -> this.ShowStatus(localize "選択したコンテナは一覧にありません。" "The selected container is no longer available.")
                 | Some _ when dockerDesktopState <> "running" ->
                     this.ShowErrorStatus(localize "コンテナエンジンに接続できません。" "Cannot connect to the container engine.")
-                | Some item when action = "削除" &&
-                                 not (item.Status.StartsWith("Exited", StringComparison.OrdinalIgnoreCase)
-                                      || item.Status.StartsWith("Created", StringComparison.OrdinalIgnoreCase)) ->
+                | Some item when action = "削除" && not item.IsStopped ->
+                    this.ShowStatus(localize "停止済みコンテナのみ削除できます" "Only stopped containers can be removed.")
+                | Some item when action = "強制削除" && not (item.IsStopped || item.IsUnknownStatus) ->
                     this.ShowStatus(localize "停止済みコンテナのみ削除できます" "Only stopped containers can be removed.")
                 | Some _ ->
                     let! result =
@@ -690,7 +691,7 @@ type MainViewModel(
                         OperationLogRepository.Record(container.Id, container.Name, opKey, true)
                         this.RefreshSelectedContainerOperationLogs()
                         this.SetConnectionDetails("")
-                        if action = "削除" then stopLogFollow()
+                        if action = "削除" || action = "強制削除" then stopLogFollow()
                         let englishAction =
                             match action with
                             | "起動" -> "started"
@@ -871,10 +872,10 @@ type MainViewModel(
                     format "この言語（{0}）の OS 音声パックが未導入のため既定の音声で読み上げました（OS の音声設定から追加できます）。"
                         "OS speech voice for {0} is not installed; using default voice (you can add voices in OS settings)."
                         [| box (Localization.displayName targetLang) |])))
-        timer.Tick.Add(fun _ -> if not refreshing then refreshDashboard false |> Async.StartImmediate)
+        timer.Tick.Add(fun _ -> if not refreshing then refreshDashboard false true |> Async.StartImmediate)
         if defaultArg startAutomatically true then
             if autoRefresh then timer.Start()
-            refreshDashboard true |> Async.StartImmediate
+            refreshDashboard true false |> Async.StartImmediate
             if MasterDataRepository.ShouldAutoFetch(DateTimeOffset.UtcNow) then
                 this.UpdateMasterDataAsync(silent = true) |> Async.StartImmediate
 
@@ -1022,7 +1023,7 @@ type MainViewModel(
                     this.OnPropertyChanged(nameof this.SelectedComposeEngine)
                     this.OnPropertyChanged(nameof this.ShowContainerEngineStart)
                     this.OnPropertyChanged(nameof this.RuntimeModeLabel)
-                    refreshDashboard true |> Async.StartImmediate
+                    refreshDashboard true false |> Async.StartImmediate
                 this.OnPropertyChanged(nameof this.SelectedConnection)
 
     /// <summary>コンテナエンジンの稼働状態ラベル文字列（アイコン付き）。</summary>
@@ -1127,7 +1128,16 @@ type MainViewModel(
                   nameof this.InferenceDetailButtonLabel; nameof this.ImageCandidateText; nameof this.PortCandidatesTexts
                   nameof this.OperationLogHeader; nameof this.OperationLogEmptyText
                   nameof this.SelectedContainerOperationLogs; nameof this.SelectedComposeOperationLogs
-                  nameof this.MountedVolumesLabel; nameof this.SelectedContainerMountsText ] do
+                  nameof this.MountedVolumesLabel; nameof this.SelectedContainerMountsText
+                  nameof this.DismissErrorBannerTooltip; nameof this.ErrorBannerGuidance; nameof this.HasErrorBannerGuidance
+                  nameof this.OperationLogDetailTitle; nameof this.ErrorGuidanceHeader; nameof this.FullErrorLogHeader
+                  nameof this.CopyLabel; nameof this.ExpandLabel
+                  nameof this.OperationLogDetailTimeText; nameof this.OperationLogDetailOperationText
+                  nameof this.OperationLogDetailResultMark; nameof this.OperationLogDetailResultBrush
+                  nameof this.OperationLogDetailCauseTitle; nameof this.OperationLogDetailGuidance
+                  nameof this.OperationLogDetailHasGuidance; nameof this.OperationLogDetailFullText
+                  nameof this.ForceRemoveDialogTitle; nameof this.ForceRemoveDialogMessage
+                  nameof this.ForceRemoveConfirmLabel; nameof this.CancelLabel ] do
                 this.OnPropertyChanged(propertyName)
             this.NotifyDiagnosticsProperties()
             this.NotifyInfoProperties()
@@ -1463,12 +1473,10 @@ type MainViewModel(
     member _.LatestVersionHeader = localize "最新バージョン" "Latest version"
     member _.CurrentAppVersionText = currentAppVersion
     member _.LatestAppVersionText =
-        match MasterDataRepository.TryGetApp(appId, masterDataSnapshot) with
-        | Some app -> app.Latest
-        | None -> localize "未確認" "Unverified"
+        AppVersion.resolveLatestDisplay (MasterDataRepository.TryGetRemoteLatestAppVersion(appId, masterDataSnapshot))
     member _.IsAppOutdated =
-        match MasterDataRepository.TryGetApp(appId, masterDataSnapshot) with
-        | Some app -> VersionDiagnostics.isAppOutdated currentAppVersion app.Latest
+        match MasterDataRepository.TryGetRemoteLatestAppVersion(appId, masterDataSnapshot) with
+        | Some remoteLatest -> VersionDiagnostics.isAppOutdated currentAppVersion remoteLatest
         | None -> false
     member _.AppUpdateAvailableText = localize "新しいバージョンがあります" "A new version is available"
     member this.HasStoreUpdateLink =
@@ -1877,12 +1885,11 @@ type MainViewModel(
         && not selectedContainer.IsOperating
         && dockerDesktopState = "running"
 
-    /// <summary>選択中コンテナが停止中（Exited / Created）で削除可能かどうか。</summary>
+    /// <summary>選択中コンテナが停止中（Exited / Created）または不明状態で削除可能かどうか。</summary>
     member this.CanRemoveContainer =
         not (isNull selectedContainer)
         && not selectedContainer.IsOperating
-        && (selectedContainer.Status.StartsWith("Exited", StringComparison.OrdinalIgnoreCase)
-            || selectedContainer.Status.StartsWith("Created", StringComparison.OrdinalIgnoreCase))
+        && (selectedContainer.IsStopped || selectedContainer.IsUnknownStatus)
 
     /// <summary>選択中イメージが削除可能かどうか。</summary>
     member this.CanRemoveImage =
@@ -1946,14 +1953,17 @@ type MainViewModel(
                 if value then timer.Start() else timer.Stop()
 
     /// <summary>Compose プロジェクト一覧の稼働ステータスを非同期に再取得する。</summary>
-    member _.RefreshComposeProjectsAsync() = refreshDashboard false
+    member _.RefreshComposeProjectsAsync() = refreshDashboard false false
+
+    /// <summary>10 秒ごとの定期自動更新ティックを実行する。</summary>
+    member _.AutoRefreshTickAsync() = refreshDashboard false true
 
     /// <summary>自動更新間隔の表示ラベル文字列。</summary>
     member _.RefreshIntervalLabel =
         format "自動更新（{0}秒）" "Auto refresh ({0}s)" [| box settings.RefreshIntervalSec |]
 
     /// <summary>ダッシュボード全体（コンテナ・イメージ・Compose・監視）を手動で再取得する。</summary>
-    member _.RefreshAsync() = refreshDashboard true
+    member _.RefreshAsync() = refreshDashboard true false
 
     /// <summary>選択中のコンテナを起動する。</summary>
     member _.StartSelectedAsync() = runAction "起動"
@@ -1966,6 +1976,51 @@ type MainViewModel(
 
     /// <summary>選択中の停止済みコンテナを削除する。</summary>
     member _.RemoveSelectedContainerAsync() = runAction "削除"
+
+    /// <summary>削除ボタン押下時に状態を確認し、不明状態なら確認ダイアログ、停止中なら通常削除を実行する。</summary>
+    member this.RequestRemoveSelectedContainer() =
+        match selectedContainer with
+        | null -> ()
+        | c when c.IsOperating -> ()
+        | c when c.IsUnknownStatus ->
+            pendingForceRemoveContainer <- Some c
+            this.OnPropertyChanged(nameof this.ForceRemoveDialogMessage)
+            this.IsForceRemoveDialogOpen <- true
+        | _ ->
+            this.RemoveSelectedContainerAsync() |> Async.StartImmediate
+
+    /// <summary>確認ダイアログ承認後に不明状態コンテナを強制削除（rm -f）する。</summary>
+    member this.ConfirmForceRemoveContainerAsync() = async {
+        let target = pendingForceRemoveContainer
+        pendingForceRemoveContainer <- None
+        this.IsForceRemoveDialogOpen <- false
+        match target with
+        | Some c ->
+            this.SelectedContainer <- c
+            do! runAction "強制削除"
+        | None -> ()
+    }
+
+    /// <summary>不明状態コンテナの強制削除ダイアログを閉じる。</summary>
+    member this.CancelForceRemoveContainer() =
+        pendingForceRemoveContainer <- None
+        this.IsForceRemoveDialogOpen <- false
+
+    member this.IsForceRemoveDialogOpen
+        with get () = isForceRemoveDialogOpen
+        and set value = this.SetProperty(&isForceRemoveDialogOpen, value) |> ignore
+
+    member _.ForceRemoveDialogTitle = localize "不明状態のコンテナを強制削除" "Force delete container in unknown state"
+    member _.ForceRemoveDialogMessage =
+        let name =
+            match pendingForceRemoveContainer with
+            | Some c -> c.Name
+            | None -> if isNull selectedContainer then "" else selectedContainer.Name
+        format "コンテナ「{0}」は状態が不明のため、強制削除（rm -f）を実行します。よろしいですか？"
+               "Container \"{0}\" is in an unknown state. Run force remove (rm -f)?"
+               [| box name |]
+    member _.ForceRemoveConfirmLabel = localize "強制削除 (rm -f)" "Force delete (rm -f)"
+    member _.CancelLabel = localize "キャンセル" "Cancel"
 
     /// <summary>入力されたイメージ参照をリモートレジストリから取得（Pull）する。</summary>
     member _.PullImageAsync() = pullImage()
@@ -1996,7 +2051,7 @@ type MainViewModel(
                 | Ok (), _ ->
                     this.SetConnectionDetails("")
                     this.SetDockerDesktopState("running")
-                    do! refreshDashboard true
+                    do! refreshDashboard true false
                 | Error(_, details), remaining when remaining > 0 ->
                     this.SetConnectionDetails(defaultArg startupError details)
                     do! Async.Sleep(2000)
@@ -2191,6 +2246,8 @@ type MainViewModel(
             this.OnPropertyChanged(nameof this.ConnectionDetails)
             if hadDetails <> not (String.IsNullOrWhiteSpace(value)) then
                 this.OnPropertyChanged(nameof this.HasConnectionDetails)
+            this.OnPropertyChanged(nameof this.ErrorBannerGuidance)
+            this.OnPropertyChanged(nameof this.HasErrorBannerGuidance)
 
     /// <summary>コンテナエンジンの状態キー（running / starting / unreachable 等）を更新して表示を反映する。</summary>
     member private this.SetDockerDesktopStateInternal(value: string, force: bool) =
@@ -2267,6 +2324,81 @@ type MainViewModel(
     /// <summary>エラー系のステータスメッセージが表示中であればクリアする。</summary>
     member private this.ClearErrorStatus() =
         if isErrorStatus then this.ShowStatus("")
+
+    /// <summary>画面上部のエラー／警告バナーをユーザーの明示操作で閉じる。</summary>
+    member this.DismissErrorBanner() =
+        if isErrorStatus then
+            this.ShowStatus("")
+        if not (String.IsNullOrWhiteSpace connectionDetails) then
+            this.SetConnectionDetails("")
+        if detailsExpanded then
+            this.DetailsExpanded <- false
+
+    member _.DismissErrorBannerTooltip = localize "エラーバナーを閉じる" "Dismiss error banner"
+
+    member _.ErrorBannerGuidance =
+        match OperationLog.diagnoseError languageCode connectionDetails with
+        | Some (title, guidance) -> sprintf "💡 %s: %s" title guidance
+        | None -> ""
+
+    member this.HasErrorBannerGuidance = not (String.IsNullOrWhiteSpace(this.ErrorBannerGuidance))
+
+    // --- 📋 操作履歴詳細モーダル・コピー支援（v1.4） ---
+
+    member this.IsOperationLogDetailDialogOpen
+        with get () = isOperationLogDetailDialogOpen
+        and set value = this.SetProperty(&isOperationLogDetailDialogOpen, value) |> ignore
+
+    member _.OperationLogDetailTitle = localize "操作履歴の詳細" "Operation log details"
+    member _.ErrorGuidanceHeader = localize "原因と対処方法" "Possible cause & how to fix"
+    member _.FullErrorLogHeader = localize "エラーログ全文" "Full error log"
+    member _.CopyLabel = localize "コピー" "Copy"
+    member _.ExpandLabel = localize "全文表示" "Expand"
+
+    member _.OperationLogDetailTimeText =
+        match selectedOperationLogDetail with Some item -> item.ExecutedAtText | None -> ""
+    member _.OperationLogDetailOperationText =
+        match selectedOperationLogDetail with Some item -> item.OperationText | None -> ""
+    member _.OperationLogDetailResultMark =
+        match selectedOperationLogDetail with Some item -> item.ResultMark | None -> ""
+    member _.OperationLogDetailResultBrush : IBrush =
+        match selectedOperationLogDetail with Some item -> item.ResultBrush | None -> Brushes.Gray
+    member _.OperationLogDetailCauseTitle =
+        match selectedOperationLogDetail with Some item -> item.ErrorCauseTitle | None -> ""
+    member _.OperationLogDetailGuidance =
+        match selectedOperationLogDetail with Some item -> item.ErrorGuidance | None -> ""
+    member _.OperationLogDetailHasGuidance =
+        match selectedOperationLogDetail with Some item -> item.HasErrorGuidance | None -> false
+    member _.OperationLogDetailFullText =
+        match selectedOperationLogDetail with Some item -> item.FullDetail | None -> ""
+    member _.OperationLogDetailCopyPayload =
+        match selectedOperationLogDetail with Some item -> item.CopyPayload | None -> ""
+
+    member private this.NotifyOperationLogDetailProperties() =
+        this.OnPropertyChanged(nameof this.OperationLogDetailTimeText)
+        this.OnPropertyChanged(nameof this.OperationLogDetailOperationText)
+        this.OnPropertyChanged(nameof this.OperationLogDetailResultMark)
+        this.OnPropertyChanged(nameof this.OperationLogDetailResultBrush)
+        this.OnPropertyChanged(nameof this.OperationLogDetailCauseTitle)
+        this.OnPropertyChanged(nameof this.OperationLogDetailGuidance)
+        this.OnPropertyChanged(nameof this.OperationLogDetailHasGuidance)
+        this.OnPropertyChanged(nameof this.OperationLogDetailFullText)
+        this.OnPropertyChanged(nameof this.OperationLogDetailCopyPayload)
+
+    /// <summary>選択した操作履歴エントリの詳細モーダルを開く。</summary>
+    member this.OpenOperationLogDetail(item: OperationLogDisplayItem) =
+        if not (isNull (box item)) then
+            selectedOperationLogDetail <- Some (OperationLogDisplayItem(item.Entry, languageCode))
+            this.NotifyOperationLogDetailProperties()
+            this.IsOperationLogDetailDialogOpen <- true
+
+    /// <summary>操作履歴詳細モーダルを閉じる。</summary>
+    member this.CloseOperationLogDetail() =
+        this.IsOperationLogDetailDialogOpen <- false
+
+    /// <summary>操作履歴テキストのクリップボードコピー完了通知を表示する。</summary>
+    member this.NotifyOperationLogCopied() =
+        this.ShowStatus(localize "操作履歴をクリップボードにコピーしました。" "Copied operation log to clipboard.")
 
     /// <summary>コンテナログ欄のテキストを置き換える。</summary>
     member private this.ShowLogs(message: string) =
@@ -3304,7 +3436,7 @@ type MainViewModel(
                 timer.Start()
             this.ShowStatus(localize "元の実データ表示に戻しました" "Restored live view")
             if defaultArg startAutomatically true then
-                refreshDashboard true |> Async.StartImmediate
+                refreshDashboard true false |> Async.StartImmediate
 
     interface IDisposable with
         /// <summary>自動更新タイマー・ログ追尾・スマホサーバー・TTS サービスを停止・解放する。</summary>

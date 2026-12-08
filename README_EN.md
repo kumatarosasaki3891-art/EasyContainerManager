@@ -1,5 +1,6 @@
 # EasyContainerManager
 
+[![Version](https://img.shields.io/badge/Version-1.4.0-0ea5e9)](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases/tag/linux-v1.4.0)
 [![Releases](https://img.shields.io/github/v/release/kumatarosasaki3891-art/EasyContainerManager?label=Linux%20Release&color=0284c7)](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases)
 [![Microsoft Store](https://img.shields.io/badge/Microsoft%20Store-Windows%2010%2F11-f97316)](https://apps.microsoft.com/detail/9NXWKWNKL8MT?hl=en-us&gl=US&ocid=pdpshare)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -17,6 +18,16 @@ It also provides real-time resource monitoring, port exposure highlighting, and 
 
 - **🐧 Linux (Flatpak bundle)**: [GitHub Releases](https://github.com/kumatarosasaki3891-art/EasyContainerManager/releases) (or build locally using the Flatpak instructions below and [FLATHUB_GUIDE.md](FLATHUB_GUIDE.md))
 - **🪟 Windows 10 / 11**: [Get it free from the Microsoft Store](https://apps.microsoft.com/detail/9NXWKWNKL8MT?hl=en-us&gl=US&ocid=pdpshare) / [Project Website](https://sites.google.com/view/kuma-applications/) (you can also build from source and package as MSIX using the instructions below)
+
+---
+
+## 🆕 What's New in v1.4.0
+
+- **Unified Version Resolution**: Standardized application version resolution with a `1.4.0` fallback and remote definition priority.
+- **Enhanced Operation Log Error Diagnostics**: Added cause/remediation hints, one-click copy, and a full-detail modal for failed operations.
+- **Persistent Top Banners**: Preserved top error and warning banners across auto-refresh cycles until manually dismissed.
+- **Force Deletion for Unknown-State Containers**: Enabled confirmation-gated force removal (`rm -f`) for containers in an unknown state.
+- **12-Language First-Launch Locale Auto-Detection**: Added automatic OS locale detection across 12 languages, including Twi (Asante).
 
 ---
 

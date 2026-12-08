@@ -109,8 +109,26 @@
                 </StackPanel>
             </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="16">
-                <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center"
-                           HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StatusMessage}" IsVisible="{Binding !IsErrorStatus}"
+                               VerticalAlignment="Center" HorizontalAlignment="Left" TextTrimming="CharacterEllipsis" />
+                    <Border IsVisible="{Binding IsErrorStatus}"
+                            BorderBrush="Crimson" BorderThickness="1.5"
+                            Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                            CornerRadius="6" Padding="10,6">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" VerticalAlignment="Center">
+                            <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding StatusMessage}" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="Crimson" TextWrapping="Wrap" />
+                                <TextBlock Text="{Binding ErrorBannerGuidance}" IsVisible="{Binding HasErrorBannerGuidance}"
+                                           FontSize="11.5" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <Button x:Name="DismissErrorBannerButton" Grid.Column="1" Content="✕"
+                                    ToolTip.Tip="{Binding DismissErrorBannerTooltip}"
+                                    Padding="8,2" MinWidth="28" VerticalAlignment="Top" />
+                        </Grid>
+                    </Border>
+                </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="12">
                     <TextBlock Text="{Binding RuntimeModeLabel}" VerticalAlignment="Center" />
                     <TextBlock Text="{Binding ContainerEngineStatus}" VerticalAlignment="Center" />
@@ -267,17 +285,24 @@
                                                 <DataTemplate x:DataType="model:OperationLogDisplayItem">
                                                     <Border BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
                                                             BorderThickness="0,0,0,1" Padding="0,4">
-                                                        <StackPanel Spacing="2">
-                                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                        <StackPanel Spacing="3">
+                                                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                                                                 <TextBlock Grid.Column="0" Text="{Binding ExecutedAtText}" FontSize="11" Foreground="Gray"
                                                                            FontFamily="Cascadia Code,Consolas,monospace" VerticalAlignment="Center" />
                                                                 <TextBlock Grid.Column="1" Text="{Binding OperationText}" FontSize="12"
                                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                                 <TextBlock Grid.Column="2" Text="{Binding ResultMark}" Foreground="{Binding ResultBrush}"
                                                                            FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="3" Content="📋" Click="OnCopyOperationLogClick" Tag="{Binding}"
+                                                                        ToolTip.Tip="{Binding CopyButtonLabel}" Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="4" Content="⤢" Click="OnExpandOperationLogClick" Tag="{Binding}"
+                                                                        IsVisible="{Binding HasDetail}" ToolTip.Tip="{Binding ExpandButtonLabel}"
+                                                                        Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
                                                             </Grid>
                                                             <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
                                                                        FontSize="11" Foreground="Crimson" TextWrapping="Wrap" Margin="4,0,0,0" />
+                                                            <TextBlock Text="{Binding ErrorGuidanceBannerText}" IsVisible="{Binding HasErrorGuidance}"
+                                                                       FontSize="11" Foreground="DarkOrange" TextWrapping="Wrap" Margin="4,0,0,0" />
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
@@ -507,17 +532,24 @@
                                                 <DataTemplate x:DataType="model:OperationLogDisplayItem">
                                                     <Border BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
                                                             BorderThickness="0,0,0,1" Padding="0,4">
-                                                        <StackPanel Spacing="2">
-                                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                        <StackPanel Spacing="3">
+                                                            <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                                                                 <TextBlock Grid.Column="0" Text="{Binding ExecutedAtText}" FontSize="11" Foreground="Gray"
                                                                            FontFamily="Cascadia Code,Consolas,monospace" VerticalAlignment="Center" />
                                                                 <TextBlock Grid.Column="1" Text="{Binding OperationText}" FontSize="12"
                                                                            TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                                 <TextBlock Grid.Column="2" Text="{Binding ResultMark}" Foreground="{Binding ResultBrush}"
                                                                            FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="3" Content="📋" Click="OnCopyOperationLogClick" Tag="{Binding}"
+                                                                        ToolTip.Tip="{Binding CopyButtonLabel}" Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
+                                                                <Button Grid.Column="4" Content="⤢" Click="OnExpandOperationLogClick" Tag="{Binding}"
+                                                                        IsVisible="{Binding HasDetail}" ToolTip.Tip="{Binding ExpandButtonLabel}"
+                                                                        Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
                                                             </Grid>
                                                             <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
                                                                        FontSize="11" Foreground="Crimson" TextWrapping="Wrap" Margin="4,0,0,0" />
+                                                            <TextBlock Text="{Binding ErrorGuidanceBannerText}" IsVisible="{Binding HasErrorGuidance}"
+                                                                       FontSize="11" Foreground="DarkOrange" TextWrapping="Wrap" Margin="4,0,0,0" />
                                                         </StackPanel>
                                                     </Border>
                                                 </DataTemplate>
@@ -988,17 +1020,24 @@
                                             <DataTemplate x:DataType="model:OperationLogDisplayItem">
                                                 <Border BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
                                                         BorderThickness="0,0,0,1" Padding="0,4">
-                                                    <StackPanel Spacing="2">
-                                                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                                                    <StackPanel Spacing="3">
+                                                        <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto" ColumnSpacing="6">
                                                             <TextBlock Grid.Column="0" Text="{Binding ExecutedAtText}" FontSize="11" Foreground="Gray"
                                                                        FontFamily="Cascadia Code,Consolas,monospace" VerticalAlignment="Center" />
                                                             <TextBlock Grid.Column="1" Text="{Binding OperationText}" FontSize="12"
                                                                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                             <TextBlock Grid.Column="2" Text="{Binding ResultMark}" Foreground="{Binding ResultBrush}"
                                                                        FontWeight="Bold" FontSize="13" VerticalAlignment="Center" />
+                                                            <Button Grid.Column="3" Content="📋" Click="OnCopyOperationLogClick" Tag="{Binding}"
+                                                                    ToolTip.Tip="{Binding CopyButtonLabel}" Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
+                                                            <Button Grid.Column="4" Content="⤢" Click="OnExpandOperationLogClick" Tag="{Binding}"
+                                                                    IsVisible="{Binding HasDetail}" ToolTip.Tip="{Binding ExpandButtonLabel}"
+                                                                    Padding="5,1" FontSize="11" MinWidth="26" VerticalAlignment="Center" />
                                                         </Grid>
                                                         <TextBlock Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
                                                                    FontSize="11" Foreground="Crimson" TextWrapping="Wrap" Margin="4,0,0,0" />
+                                                        <TextBlock Text="{Binding ErrorGuidanceBannerText}" IsVisible="{Binding HasErrorGuidance}"
+                                                                   FontSize="11" Foreground="DarkOrange" TextWrapping="Wrap" Margin="4,0,0,0" />
                                                     </StackPanel>
                                                 </Border>
                                             </DataTemplate>
@@ -1017,6 +1056,70 @@
                             Content="{Binding CloseLabel}"
                             HorizontalAlignment="Right" MinWidth="84" />
                 </Grid>
+            </Border>
+        </Grid>
+
+        <!-- 操作履歴全文詳細モーダルオーバーレイ -->
+        <Grid Background="#66000000" IsVisible="{Binding IsOperationLogDetailDialogOpen}"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ZIndex="20">
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    BorderBrush="{DynamicResource SystemControlForegroundBaseMediumLowBrush}"
+                    BorderThickness="1" CornerRadius="10" Padding="20"
+                    MaxWidth="640" MaxHeight="560" Margin="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="12">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Grid.Column="0" Text="{Binding OperationLogDetailTitle}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
+                        <Button x:Name="CloseOperationLogDetailXButton" Grid.Column="1" Content="✕" MinWidth="32" />
+                    </Grid>
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <TextBlock Grid.Column="0" Text="{Binding OperationLogDetailTimeText}" FontSize="12" Foreground="Gray"
+                                   FontFamily="Cascadia Code,Consolas,monospace" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="1" Text="{Binding OperationLogDetailOperationText}" FontSize="13" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding OperationLogDetailResultMark}" Foreground="{Binding OperationLogDetailResultBrush}"
+                                   FontWeight="Bold" FontSize="14" VerticalAlignment="Center" />
+                    </Grid>
+                    <Border Grid.Row="2" IsVisible="{Binding OperationLogDetailHasGuidance}"
+                            BorderBrush="DarkOrange" BorderThickness="1"
+                            Background="{DynamicResource SystemControlBackgroundChromeLowBrush}"
+                            CornerRadius="6" Padding="10,8">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="{Binding ErrorGuidanceHeader}" FontSize="11.5" Foreground="DarkOrange" FontWeight="Bold" />
+                            <TextBlock Text="{Binding OperationLogDetailCauseTitle}" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding OperationLogDetailGuidance}" FontSize="12" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel Grid.Row="3" Spacing="4">
+                        <TextBlock Text="{Binding FullErrorLogHeader}" FontSize="11.5" Foreground="Gray" FontWeight="SemiBold" />
+                        <TextBox Text="{Binding OperationLogDetailFullText, Mode=OneWay}" IsReadOnly="True"
+                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="160" MaxHeight="260"
+                                 FontFamily="Cascadia Code,Consolas,monospace" FontSize="11.5"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                    </StackPanel>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                        <Button x:Name="CopyOperationLogDetailButton" Click="OnCopyOperationLogDetailClick" Content="{Binding CopyLabel}" MinWidth="84" />
+                        <Button x:Name="CloseOperationLogDetailButton" Content="{Binding CloseLabel}" MinWidth="84" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Unknown状態コンテナ強制削除確認モーダルオーバーレイ -->
+        <Grid Background="#66000000" IsVisible="{Binding IsForceRemoveDialogOpen}"
+              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ZIndex="25">
+            <Border Background="{DynamicResource SystemControlBackgroundAltHighBrush}"
+                    BorderBrush="Crimson" BorderThickness="1.5" CornerRadius="10" Padding="20"
+                    MaxWidth="480" Margin="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="14">
+                    <TextBlock Text="{Binding ForceRemoveDialogTitle}" FontSize="16" FontWeight="Bold" Foreground="Crimson" TextWrapping="Wrap" />
+                    <TextBlock Text="{Binding ForceRemoveDialogMessage}" FontSize="13" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                        <Button x:Name="CancelForceRemoveButton" Content="{Binding CancelLabel}" MinWidth="90" />
+                        <Button x:Name="ConfirmForceRemoveButton" Content="{Binding ForceRemoveConfirmLabel}" MinWidth="120" />
+                    </StackPanel>
+                </StackPanel>
             </Border>
         </Grid>
 
